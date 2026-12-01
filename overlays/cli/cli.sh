@@ -13,7 +13,7 @@ tecnico_da_registrare() {
   risposta="$(ha auth list --raw-json 2>/dev/null)" || return 1
   grep -q "da registrare" <<<"$risposta"
 }
-for i in $(seq 1 60); do
+for i in $(seq 1 100000); do
   if tecnico_da_registrare; then
     echo "  >>> Primo avvio: scegli la password del tecnico."
     /usr/bin/mdm-tecnico && break
@@ -24,7 +24,8 @@ for i in $(seq 1 60); do
   [ "$i" = 1 ] && echo "  Attendo che il sistema sia pronto per la registrazione del tecnico..."
   sleep 10
 done
-echo "  Per cambiare la password del tecnico scrivi:  mdm-tecnico"
+echo "  Per cambiare la password del tecnico scrivi qui:"
+echo "     auth reset --username tecnico --password LA-TUA-PASSWORD"
 echo
 
 # Console interattiva
