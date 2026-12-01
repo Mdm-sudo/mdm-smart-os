@@ -15,6 +15,17 @@
   const LOGO = "/static/icons/favicon-512x512.png";
   const COLORI = ["#22c55e", "#8b5cf6", "#f59e0b", "#3b82f6", "#ef4444", "#14b8a6", "#ec4899", "#a3a3a3"];
   const DOMINI_COMANDI = ["climate", "alarm_control_panel", "humidifier", "water_heater", "lock", "cover", "fan"];
+  // Il cliente vede solo l'app: niente menu, intestazioni, impostazioni, link a pagine di sistema.
+  // ignore_disable_km: il trucco "?disable_km" nell'indirizzo non funziona.
+  const KIOSK = {
+    hide_sidebar: true, hide_menubutton: true, hide_header: true, hide_search: true, hide_assistant: true,
+    hide_edit_dashboard: true, hide_settings: true, hide_account: true, hide_notifications: true,
+    hide_overflow: true, hide_refresh: true, hide_reload_resources: true, hide_add_to_home_assistant: true,
+    hide_unused_entities: true, ignore_disable_km: true, ignore_mobile_settings: true, block_context_menu: true,
+    hide_dialog_header_breadcrumb_navigation: true, hide_dialog_header_history: true, hide_dialog_header_settings: true,
+    hide_dialog_header_overflow: true, hide_dialog_header_add_to: true, hide_dialog_header_action_items: true,
+    hide_dialog_history_show_more: true, hide_dialog_logbook_show_more: true, hide_dialog_update_actions: true,
+  };
   const NASCOSTI = new Set(["sensor.mdm_preparazione"]);
 
   const sx = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -194,22 +205,9 @@
 
       return {
         kiosk_mode: {
-          hide_sidebar: true,
-          hide_menubutton: true,
-          hide_header: true,
-          non_admin_settings: {
-            hide_sidebar: true,
-            hide_menubutton: true,
-            hide_header: true,
-            hide_search: true,
-            hide_assistant: true,
-            hide_edit_dashboard: true,
-            hide_settings: true,
-            hide_add_to_home_assistant: true,
-            hide_dialog_header_settings: true,
-            hide_dialog_header_add_to: true,
-            hide_dialog_update_actions: true,
-          },
+          ...KIOSK,
+          non_admin_settings: { ...KIOSK },
+          admin_settings: { ...KIOSK },
           ...(config.kiosk_mode || {}),
         },
         views: viste,
@@ -253,9 +251,7 @@
         <div class="box t">
           <img src="${LOGO}" alt="MDM Smart">
           <div class="testi"><h1 class="ciao"></h1><p class="sotto"></p></div>
-          <button class="tec" title="Impostazioni (tecnico)"><ha-icon icon="mdi:cog-outline"></ha-icon></button>
         </div>`;
-      this.shadowRoot.querySelector(".tec").onclick = () => this._vai("/config/dashboard");
       this._aggiorna();
     }
     _aggiorna() {
@@ -269,7 +265,6 @@
         ciao.textContent = nome ? `Ciao, ${nome}` : "Ciao";
       }
       sotto.textContent = this._c.sottotitolo || "";
-      this.shadowRoot.querySelector(".tec").classList.toggle("si", !!this._h.user?.is_admin);
     }
   }
 
@@ -344,7 +339,21 @@
   }
 
   // Pulsante "Casa" nelle pagine del tecnico (senza menu laterale non c'è altro modo per tornare)
+  function utente() {
+    return document.querySelector("home-assistant")?.hass?.user;
+  }
+  function soloApp() {
+    const u = utente();
+    if (!u || u.is_admin) return;
+    const p = location.pathname;
+    if (p.startsWith("/lovelace") || p.startsWith("/auth") || p.startsWith("/onboarding")) return;
+    history.replaceState(null, "", "/lovelace/casa");
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: true } }));
+  }
+  setInterval(soloApp, 400);
+
   function pulsanteCasa() {
+    if (!utente()?.is_admin) { const x = document.getElementById("mdm-torna-casa"); if (x) x.style.display = "none"; return; }
     let b = document.getElementById("mdm-torna-casa");
     const fuori = !location.pathname.startsWith("/lovelace") && location.pathname !== "/" && !location.pathname.startsWith("/auth") && !location.pathname.startsWith("/onboarding");
     if (!fuori) { if (b) b.style.display = "none"; return; }
