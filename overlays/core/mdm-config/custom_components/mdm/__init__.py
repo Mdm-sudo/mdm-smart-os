@@ -68,7 +68,7 @@ class Supervisor:
             return d.get("data")
 
 
-MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=5"]
+MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=6"]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -81,6 +81,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     except Exception:  # noqa: BLE001
         _LOGGER.exception("Account tecnico")
     tecnico.sorveglia(hass)
+
+    # Impostazioni della pagina Casa scritte dal tecnico in /config/mdm/casa.yaml
+    from . import casa
+    await casa.avvia(hass)
+
+    # Le parti MDM si aggiornano da sole dal canale MDM (subito dopo l'accensione e di notte)
+    from . import aggiornamento
+    aggiornamento.avvia(hass)
 
     # Grafica MDM caricata sempre, anche nelle case installate prima
     from homeassistant.components.frontend import add_extra_js_url

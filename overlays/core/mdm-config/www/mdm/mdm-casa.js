@@ -26,7 +26,7 @@
     hide_dialog_header_overflow: true, hide_dialog_header_add_to: true, hide_dialog_header_action_items: true,
     hide_dialog_history_show_more: true, hide_dialog_logbook_show_more: true, hide_dialog_update_actions: true,
   };
-  const NASCOSTI = new Set(["sensor.mdm_preparazione"]);
+  const NASCOSTI = new Set(["sensor.mdm_preparazione", "sensor.mdm_casa"]);
 
   const sx = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -68,8 +68,8 @@
       const a = hass.states[id].attributes;
       return id.startsWith("sensor.") && a.device_class === "power" && !isNaN(parseFloat(hass.states[id].state));
     });
-    const pref = candidati.find((id) => /casa|total|consum|rete|grid|house|home/i.test(id + " " + (hass.states[id].attributes.friendly_name || "")));
-    return pref || candidati[0];
+    // solo un contatore generale riconoscibile, mai il consumo di un singolo apparecchio
+    return candidati.find((id) => /casa|total|generale|contatore|quadro|rete|grid|house|home|shelly_?em|_em_|3em|pro_?em/i.test(id + " " + (hass.states[id].attributes.friendly_name || "")));
   }
 
   function compleannoOggi(config) {
@@ -103,15 +103,20 @@
   // ---------- strategia della dashboard ----------
   class MdmCasaStrategy extends HTMLElement {
     static async generate(config, hass) {
-      config = config || {};
+      // Impostazioni di questa casa scritte dal tecnico in /config/mdm/casa.yaml
+      const casa = hass.states["sensor.mdm_casa"]?.attributes || {};
+      config = { ...(config || {}), ...Object.fromEntries(Object.entries(casa).filter(([k, v]) => v !== null && v !== undefined && !["friendly_name", "icon"].includes(k))) };
+      const nascondi = new Set(config.nascondi || []);
       const et = await etichette(hass);
-      const ids = entitaVisibili(hass).filter((id) => !haEtichetta(hass, id, et.nascosti));
+      const ids = entitaVisibili(hass).filter((id) => !nascondi.has(id) && !haEtichetta(hass, id, et.nascosti));
       const nomeSfondo = sceltaSfondo(hass, config);
       const bg = sfondo(nomeSfondo);
       const festeggiato = compleannoOggi(config);
 
       // Energia
-      const consumo = config.consumo || trovaConsumo(hass, ids);
+      // consumo: "" o "nessuno" nel file = niente riquadro energia
+      const scelto = config.consumo;
+      const consumo = scelto === "" || scelto === "nessuno" || scelto === false ? undefined : scelto || trovaConsumo(hass, ids);
       const sezioni = [
         {
           type: "grid",
@@ -160,8 +165,13 @@
       }
 
       // Stanze
-      const aree = Object.values(hass.areas || {}).filter((a) => ids.some((id) => areaDi(hass, id) === a.area_id));
+      let aree = Object.values(hass.areas || {}).filter((a) => ids.some((id) => areaDi(hass, id) === a.area_id));
       aree.sort((a, b) => a.name.localeCompare(b.name, "it"));
+      if (Array.isArray(config.stanze) && config.stanze.length) {
+        // il tecnico sceglie quali stanze e in che ordine (nome o id della stanza)
+        const chiave = (x) => String(x).trim().toLowerCase();
+        aree = config.stanze.map((n) => Object.values(hass.areas || {}).find((a) => chiave(a.area_id) === chiave(n) || chiave(a.name) === chiave(n))).filter(Boolean);
+      }
       if (aree.length) {
         sezioni.push({
           type: "grid",

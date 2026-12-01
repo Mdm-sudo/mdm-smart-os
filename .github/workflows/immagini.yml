@@ -33,6 +33,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Versione delle parti MDM
+        run: git log -1 --format=%ct > overlays/core/mdm-config/.versione && cat overlays/core/mdm-config/.versione
+
       - name: Impostazioni
         id: cfg
         run: |
@@ -108,6 +111,14 @@ jobs:
       - name: Canale aggiornamenti
         run: |
           mkdir -p site
+          # Parti MDM (grafica, pagina Casa, integrazione): si aggiornano da sole negli impianti
+          V="$(git log -1 --format=%ct)"
+          echo "$V" > overlays/core/mdm-config/.versione
+          tar -C overlays/core/mdm-config -czf site/mdm-config.tar.gz \
+            .versione www/mdm custom_components/mdm custom_components/scheduler themes/mdm.yaml
+          SHA="$(sha256sum site/mdm-config.tar.gz | cut -d' ' -f1)"
+          printf '{"versione": %s, "sha256": "%s", "file": "mdm-config.tar.gz"}\n' "$V" "$SHA" > site/mdm-config.json
+          cat site/mdm-config.json
           scripts/make-version-json.sh upstream.json site/stable.json
           for f in apparmor.txt apparmor_stable.txt; do
             curl -fsSL "https://version.home-assistant.io/$f" -o "site/$f"

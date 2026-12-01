@@ -1,0 +1,41 @@
+# ============================================================
+#  MDM Smart – impostazioni della pagina "Casa" di questo cliente
+#  Modifica, salva e ricarica la pagina: si aggiorna da sola.
+#  Una riga che inizia con # è spenta (è solo un commento).
+# ============================================================
+
+# Frase sotto "Ciao, ..."
+sottotitolo: Benvenuto nel tuo MDM Impianti smart
+
+# Sensore dei consumi di TUTTA la casa (es. Shelly EM / 3EM sul generale).
+#   consumo: sensor.potenza_casa
+#   consumo: nessuno        <- per togliere il riquadro "Monitoraggio Energia"
+# Se lasci la riga spenta, il sistema lo mostra solo se trova un contatore generale.
+# consumo: nessuno
+
+# Comandi Rapidi: scrivi qui SOLO quelli che vuoi, nell'ordine che vuoi.
+# Se lasci la lista spenta, li sceglie il sistema.
+# comandi:
+#   - climate.sala
+#   - alarm_control_panel.casa
+#   - light.luce_cucina
+
+# Dispositivi da NON mostrare mai al cliente
+# nascondi:
+#   - humidifier.deumidificatore
+#   - switch.presa_1
+
+# Stanze da mostrare e in che ordine (nome della stanza). Spenta = tutte.
+# stanze:
+#   - Salotto
+#   - Cucina
+#   - Camera
+
+# Compleanni da festeggiare (giorno-mese scritto come "MM-GG")
+# compleanni:
+#   - nome: Marco
+#     data: "11-27"
+
+# Sfondo: auto (meteo, notte, Natale, compleanni) oppure
+# sole, nuvole, pioggia, neve, notte, natale, compleanno, nessuno
+sfondo: auto

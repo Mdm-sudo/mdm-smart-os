@@ -34,6 +34,19 @@ def _mdm_aggiorna(config_dir: str) -> None:
     """MDM Smart: ad ogni avvio aggiorna le parti MDM (non i dati del cliente)."""
     import shutil
     base = "/usr/share/mdm/config"
+
+    def _versione(percorso: str) -> int:
+        try:
+            with open(percorso, encoding="utf8") as f:
+                return int(f.read().strip() or 0)
+        except (OSError, ValueError):
+            return 0
+
+    # Non tornare indietro: se l'impianto ha già scaricato parti MDM più nuove, le tengo
+    v_immagine = _versione(os.path.join(base, ".versione"))
+    v_impianto = _versione(os.path.join(config_dir, "mdm", ".versione"))
+    if v_impianto and v_immagine and v_impianto > v_immagine:
+        return
     for parte in ("www/mdm", "custom_components/mdm", "custom_components/scheduler"):
         sorgente = os.path.join(base, parte)
         if os.path.isdir(sorgente):
@@ -43,6 +56,10 @@ def _mdm_aggiorna(config_dir: str) -> None:
         if os.path.isfile(sorgente):
             os.makedirs(os.path.dirname(os.path.join(config_dir, parte)), exist_ok=True)
             shutil.copyfile(sorgente, os.path.join(config_dir, parte))
+    if v_immagine:
+        os.makedirs(os.path.join(config_dir, "mdm"), exist_ok=True)
+        with open(os.path.join(config_dir, "mdm", ".versione"), "w", encoding="utf8") as f:
+            f.write(str(v_immagine))
 
 
 async def async_ensure_config_exists('''

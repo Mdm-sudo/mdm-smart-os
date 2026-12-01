@@ -2,3 +2,5 @@ build/
 *.pem
 upstream.json
 site/
+overlays/core/mdm-config/.versione
+__pycache__/
