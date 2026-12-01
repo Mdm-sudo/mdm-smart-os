@@ -381,12 +381,35 @@ async def _aggiorna_di_notte(hass: HomeAssistant) -> None:
 
 
 async def _pulisci_http(hass: HomeAssistant) -> None:
+    """Rete: accesso da Cloudflare sempre permesso, vecchia riga yaml tolta."""
     from homeassistant.components.http.config import DATA_STORE
     from homeassistant.helpers import issue_registry as ir
 
     store = hass.data.get(DATA_STORE)
     if store is None or not store.yaml_migration_done:
         return
+
+    # Il sistema mette le impostazioni importate "in prova" e le annulla se nessuno
+    # le conferma: le confermo io, altrimenti da Cloudflare esce "400: Bad Request".
+    proxy = ["127.0.0.1/32", "::1/128", "172.30.33.0/24"]
+
+    def _ok(conf) -> bool:
+        return bool(conf) and conf.get("use_x_forwarded_for") and all(p in (conf.get("trusted_proxies") or []) for p in proxy)
+
+    riavvia = False
+    pendente = store.pending
+    if pendente and pendente.get("error") is None and _ok(pendente):
+        await store.async_promote_pending()
+        _LOGGER.info("Impostazioni di rete MDM confermate")
+    elif not _ok(store.stable):
+        nuova = {k: v for k, v in dict(store.stable).items() if k not in ("created_at", "error", "error_message")}
+        nuova["use_x_forwarded_for"] = True
+        nuova["trusted_proxies"] = sorted(set((nuova.get("trusted_proxies") or []) + proxy))
+        await store.async_set_pending(nuova)
+        await store.async_promote_pending()
+        riavvia = True
+        _LOGGER.warning("Impostazioni di rete MDM ripristinate: riavvio per applicarle")
+
     percorso = hass.config.path("configuration.yaml")
 
     def _togli() -> bool:
@@ -402,6 +425,8 @@ async def _pulisci_http(hass: HomeAssistant) -> None:
     if await hass.async_add_executor_job(_togli):
         _LOGGER.info("Configurazione rete MDM già salvata: riga http tolta")
     ir.async_delete_issue(hass, "http", "yaml_still_present_after_migration")
+    if riavvia:
+        await hass.services.async_call("homeassistant", "restart")
 
 
 async def _accesso_remoto_sempre_attivo(sup: "Supervisor") -> None:
