@@ -1,0 +1,271 @@
+// ============================================================
+//  MDM Smart – CERVELLO DEL RISCALDAMENTO (gira ogni minuto)
+//  Non serve toccare questo blocco: le impostazioni della casa
+//  sono nel blocco "⚙️ CONFIGURAZIONE CASA".
+// ============================================================
+const cfg = flow.get("config");
+const ha = global.get("homeassistant");
+const S = ha && ha.homeAssistant && ha.homeAssistant.states;
+if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
+
+const ora = Date.now();
+const min = 60 * 1000;
+const fuori = [];          // comandi da mandare
+const avvisi = [];         // notifiche
+const stati = [];          // sensori di stato per la dashboard
+const mem = flow.get("memoria") || {};   // ciò che impara
+const t = (x) => (x === undefined || x === null || x === "" || isNaN(parseFloat(x)) ? null : parseFloat(x));
+const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const nome = (id) => norm(S[id] && S[id].attributes && S[id].attributes.friendly_name || id);
+const dominio = (id) => id.split(".")[0];
+const ok = (id) => id && S[id] && !["unavailable", "unknown"].includes(S[id].state);
+const media = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+const ids = Object.keys(S);
+
+// ---------- ricerca dispositivi per nome ----------
+function trova(chi, domini) {
+  if (!chi) return [];
+  if (S[chi]) return [chi];
+  const n = norm(chi);
+  return ids.filter((id) => (!domini || domini.includes(dominio(id))) && nome(id) === n);
+}
+function sonde(prefisso, stanza) {
+  const n = norm(prefisso + " " + stanza);
+  return ids.filter((id) => dominio(id) === "sensor" && (nome(id) === n || nome(id).startsWith(n + " ")) && ok(id)).map((id) => t(S[id].state)).filter((v) => v !== null);
+}
+function aperture(stanza) {
+  const n = norm(stanza);
+  return ids.filter((id) => dominio(id) === "binary_sensor"
+    && ["window", "door", "opening", "garage_door"].includes(S[id].attributes.device_class)
+    && (nome(id).split(" ").includes(n) || nome(id).endsWith(" " + n) || nome(id).includes(" " + n + " ")));
+}
+function helper(tipo, nomeHelper) { // entity_id del comando creato dal blocco "Crea comandi"
+  const id = tipo + "." + norm(nomeHelper).replace(/ /g, "_");
+  return S[id] ? id : null;
+}
+function val(tipo, nomeHelper, predefinito) {
+  const id = helper(tipo, nomeHelper);
+  if (!id || !ok(id)) return predefinito;
+  if (tipo === "input_boolean") return S[id].state === "on";
+  if (tipo === "input_datetime") return S[id].state; // "HH:MM:SS"
+  return t(S[id].state) ?? predefinito;
+}
+function minutiDa(hhmm) { const [h, m] = String(hhmm || "00:00").split(":").map(Number); return h * 60 + m; }
+const adesso = new Date(); const minutoGiorno = adesso.getHours() * 60 + adesso.getMinutes();
+function dentro(da, a, m = minutoGiorno) { return da <= a ? m >= da && m < a : m >= da || m < a; }
+
+// ---------- esterno ----------
+let esterna = media(sonde("Sonda", "Esterna").concat(sonde("Sonda", "Esterno")));
+if (esterna === null) {
+  const meteo = ids.find((id) => dominio(id) === "weather" && ok(id));
+  if (meteo) esterna = t(S[meteo].attributes.temperature);
+}
+mem.esterne = (mem.esterne || []).concat(esterna !== null ? [[ora, esterna]] : []).filter(([q]) => ora - q < 24 * 60 * min);
+const esterna24 = media(mem.esterne.map(([, v]) => v));
+const estate = esterna24 !== null && esterna24 >= cfg.estate_da;
+
+// ---------- presenza ----------
+const allarme = ids.find((id) => dominio(id) === "alarm_control_panel");
+const statoAllarme = allarme ? S[allarme].state : null;
+const persone = ids.filter((id) => dominio(id) === "person");
+const tracciati = persone.length ? persone : ids.filter((id) => dominio(id) === "device_tracker" && S[id].attributes.source_type === "gps");
+const qualcunoInCasa = tracciati.some((id) => S[id].state === "home");
+let inCasa;
+if (statoAllarme === "armed_away" || statoAllarme === "armed_vacation") inCasa = false;
+else if (tracciati.length) inCasa = qualcunoInCasa || statoAllarme === "disarmed" && cfg.allarme_disattivo_vuol_dire_in_casa;
+else inCasa = statoAllarme ? statoAllarme !== "armed_away" : true;
+
+// rientro: qualcuno si avvicina a casa (GPS) entro i km impostati
+const casaZona = S["zone.home"];
+function km(a, b) {
+  const R = 6371, r = Math.PI / 180;
+  const dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+let inArrivo = false;
+if (!inCasa && casaZona && cfg.rientro_km > 0) {
+  const h = [casaZona.attributes.latitude, casaZona.attributes.longitude];
+  mem.dist = mem.dist || {};
+  for (const id of tracciati) {
+    const a = S[id].attributes;
+    if (a.latitude === undefined) continue;
+    const d = km(h, [a.latitude, a.longitude]);
+    const prima = mem.dist[id];
+    if (d <= cfg.rientro_km && prima && d < prima.d - 0.3) inArrivo = true;
+    if (!prima || ora - prima.q > 5 * min) mem.dist[id] = { d, q: ora };
+  }
+}
+
+// notte: orario, allarme notte, telefoni in carica la sera
+const sveglia = minutiDa(val("input_datetime", "Riscaldamento sveglia", cfg.sveglia));
+const letto = minutiDa(val("input_datetime", "Riscaldamento letto", cfg.letto));
+const telefoniInCarica = ids.filter((id) => dominio(id) === "sensor" && /battery_state$/.test(id) && ok(id)).some((id) => S[id].state === "charging");
+let notte = dentro(letto, sveglia) || statoAllarme === "armed_night" || (telefoniInCarica && minutoGiorno >= 21 * 60);
+
+// ---------- zone ----------
+mem.caldaiaSpentaIl = mem.caldaiaSpentaIl || 0;
+mem.zone = mem.zone || {};
+let qualcunaChiede = false;
+const nuoveDecisioni = {};
+
+for (const [zona, z] of Object.entries(cfg.zone)) {
+  const m = mem.zone[zona] = mem.zone[zona] || { k: 0.03, velocita: 1.0, accesaDa: 0, spentaDa: 0, osserva: null, finestraDa: 0 };
+  const acceso = val("input_boolean", `Riscaldamento ${zona}`, true);
+  const automatico = val("input_boolean", `Riscaldamento ${zona} automatico`, true);
+  const comfort = val("input_number", `${zona} comfort`, z.comfort);
+  const tNotte = val("input_number", `${zona} notte`, z.notte);
+  const tFuori = val("input_number", `${zona} fuori casa`, z.fuori_casa);
+
+  const stanza = media([].concat(...z.stanze.map((s) => sonde("Sonda", s))));
+  const termo = Math.max(...[].concat(...z.stanze.map((s) => sonde("Termo", s))), -99);
+  const termoOk = termo > -99 ? termo : null;
+  const aperte = [].concat(...z.stanze.map(aperture)).filter((id) => S[id].state === "on");
+  if (aperte.length) { m.finestraDa = m.finestraDa || ora; } else m.finestraDa = 0;
+  const finestraAperta = m.finestraDa && ora - m.finestraDa > cfg.finestra_minuti * min;
+
+  const valvole = [].concat(...(z.valvole || []).map((v) => trova(v, ["switch", "valve", "climate", "input_boolean"])));
+  const clima = [].concat(...(z.clima || []).map((v) => trova(v, ["climate"])));
+  const valvolaAperta = valvole.some((id) => ["on", "open", "heat", "opening"].includes(S[id].state));
+
+  // ---- obiettivo (setpoint intelligente) ----
+  let obiettivo, motivo;
+  if (!automatico) { obiettivo = comfort; motivo = "manuale"; }
+  else if (!inCasa && !inArrivo) { obiettivo = tFuori; motivo = "fuori casa"; }
+  else if (inArrivo) { obiettivo = comfort; motivo = "in arrivo"; }
+  else if (notte) {
+    obiettivo = tNotte; motivo = "notte";
+    // partenza anticipata: arriva a comfort per la sveglia, imparando quanto ci mette
+    if (stanza !== null) {
+      const serve = Math.max(0, comfort - stanza) / Math.max(0.2, m.velocita) * 60;
+      const anticipo = Math.min(180, serve + 15);
+      if (dentro((sveglia - anticipo + 1440) % 1440, sveglia)) { obiettivo = comfort; motivo = "preparo la sveglia"; }
+    }
+  } else { obiettivo = comfort; motivo = "comfort"; }
+
+  // doccia: spinta al bagno
+  if (z.doccia && acceso && automatico && inCasa) {
+    const d = minutiDa(val("input_datetime", "Riscaldamento doccia", cfg.doccia));
+    const tDoccia = val("input_number", `${zona} doccia`, z.doccia_temperatura || comfort + 2);
+    if (dentro((d - 60 + 1440) % 1440, (d + 30) % 1440)) { obiettivo = tDoccia; motivo = "doccia"; }
+  }
+  // più freddo fuori = parte un po' prima (compensa le dispersioni)
+  if (esterna !== null && automatico && esterna < 5 && motivo !== "fuori casa") obiettivo += Math.min(0.5, (5 - esterna) * 0.05);
+
+  // ---- decisione ----
+  let chiede = m.chiede || false;
+  let perche = "";
+  if (!acceso) { chiede = false; perche = "zona spenta"; }
+  else if (estate) { chiede = false; perche = "stagione calda"; }
+  else if (finestraAperta) { chiede = false; perche = "finestra aperta"; }
+  else if (stanza === null) { chiede = false; perche = "nessuna sonda trovata"; }
+  else {
+    // inerzia dei termosifoni in ghisa: chiudo prima se il calore già nei termo basta
+    const previsto = termoOk !== null && termoOk > stanza ? stanza + m.k * (termoOk - stanza) : stanza;
+    if (!chiede && stanza < obiettivo - cfg.isteresi) { chiede = true; perche = "sotto obiettivo"; }
+    else if (chiede && (stanza >= obiettivo || previsto >= obiettivo + 0.1)) { chiede = false; perche = previsto > stanza ? "il calore nei termo basta" : "obiettivo raggiunto"; }
+    else perche = chiede ? "scaldo" : "temperatura ok";
+  }
+  // tempo minimo di accensione (no accendi-spegni)
+  if (!chiede && m.chiede && valvolaAperta && ora - m.accesaDa < cfg.minimo_acceso_minuti * min && acceso && !finestraAperta && !estate) { chiede = true; perche += " (minimo acceso)"; }
+
+  // antigelo con zona spenta: solo un avviso
+  if (!acceso && stanza !== null && stanza < cfg.antigelo && (!m.avvisoGelo || ora - m.avvisoGelo > 6 * 60 * min)) {
+    m.avvisoGelo = ora;
+    avvisi.push(`❄️ ${zona}: ${stanza.toFixed(1)}°C, sotto ${cfg.antigelo}°C. La zona è spenta.`);
+  }
+  if (finestraAperta && !m.avvisoFinestra) { m.avvisoFinestra = ora; } if (!finestraAperta) m.avvisoFinestra = 0;
+
+  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta };
+  if (chiede && valvole.length) qualcunaChiede = true;
+}
+
+// ---------- caldaia: ferma almeno N minuti dopo lo spegnimento ----------
+const caldaiaAccesa = Object.values(nuoveDecisioni).some((d) => d.valvolaAperta);
+const pausa = !caldaiaAccesa && mem.caldaiaSpentaIl && ora - mem.caldaiaSpentaIl < cfg.pausa_caldaia_minuti * min;
+
+for (const [zona, d] of Object.entries(nuoveDecisioni)) {
+  const { m, z } = d;
+  let apri = d.chiede;
+  let perche = d.perche;
+  if (apri && !d.valvolaAperta && pausa) { apri = false; perche = `pausa caldaia (${Math.ceil((cfg.pausa_caldaia_minuti * min - (ora - mem.caldaiaSpentaIl)) / min)} min)`; }
+
+  // valvole
+  for (const id of d.valvole) {
+    const dom = dominio(id);
+    const aperta = ["on", "open", "heat", "opening"].includes(S[id].state);
+    if (apri && !aperta) {
+      if (dom === "climate") fuori.push({ action: "climate.set_temperature", target: { entity_id: id }, data: { temperature: d.obiettivo + 1, hvac_mode: "heat" } });
+      else fuori.push({ action: dom === "valve" ? "valve.open_valve" : `${dom}.turn_on`, target: { entity_id: id } });
+      m.accesaDa = ora;
+    } else if (!apri && aperta) {
+      if (dom === "climate") fuori.push({ action: "climate.set_hvac_mode", target: { entity_id: id }, data: { hvac_mode: "off" } });
+      else fuori.push({ action: dom === "valve" ? "valve.close_valve" : `${dom}.turn_off`, target: { entity_id: id } });
+      m.spentaDa = ora;
+      // impara l'inerzia: guardo quanto sale ancora la stanza dopo la chiusura
+      if (d.stanza !== null && d.termo !== null && d.termo > d.stanza + 3) m.osserva = { q: ora, stanza: d.stanza, termo: d.termo, picco: d.stanza };
+    }
+  }
+  // apprendimento inerzia (k) dopo la chiusura
+  if (m.osserva && d.stanza !== null) {
+    m.osserva.picco = Math.max(m.osserva.picco, d.stanza);
+    if (ora - m.osserva.q > 90 * min || apri) {
+      const kNuovo = (m.osserva.picco - m.osserva.stanza) / (m.osserva.termo - m.osserva.stanza);
+      if (kNuovo >= 0 && kNuovo < 0.15) m.k = Math.round((0.8 * m.k + 0.2 * kNuovo) * 1000) / 1000;
+      m.osserva = null;
+    }
+  }
+  // apprendimento velocità di riscaldamento (°C/ora) mentre scalda
+  if (apri && d.stanza !== null) {
+    if (!m.misura) m.misura = { q: ora, s: d.stanza };
+    else if (ora - m.misura.q >= 30 * min) {
+      const v = (d.stanza - m.misura.s) / ((ora - m.misura.q) / (60 * min));
+      if (v > 0.05 && v < 5) m.velocita = Math.round((0.8 * m.velocita + 0.2 * v) * 100) / 100;
+      m.misura = { q: ora, s: d.stanza };
+    }
+  } else m.misura = null;
+
+  // clima: principale (unica fonte) o solo spinta
+  for (const id of d.clima) {
+    const stato = S[id].state;
+    const ruolo = z.clima_ruolo || (d.valvole.length ? "spinta" : "principale");
+    let vuoleCaldo;
+    if (!d.acceso || estate || d.finestraAperta || d.stanza === null) vuoleCaldo = false;
+    else if (ruolo === "principale") vuoleCaldo = d.stanza < d.obiettivo - cfg.isteresi || (stato === "heat" && d.stanza < d.obiettivo + 0.3);
+    else {
+      // spinta: solo se fa molto freddo o la mattina per fare prima, mai per mezzo grado
+      const moltoFreddo = d.stanza < d.obiettivo - cfg.spinta_clima_sotto;
+      const mattina = d.motivo === "preparo la sveglia" && d.stanza < d.obiettivo - 1;
+      vuoleCaldo = moltoFreddo || mattina || (stato === "heat" && m.climaDa && ora - m.climaDa < 20 * min) || (stato === "heat" && d.stanza < d.obiettivo - 0.5);
+    }
+    if (vuoleCaldo && stato !== "heat") { fuori.push({ action: "climate.set_temperature", target: { entity_id: id }, data: { hvac_mode: "heat", temperature: Math.round((d.obiettivo + 0.5) * 2) / 2 } }); m.climaDa = ora; }
+    else if (vuoleCaldo && t(S[id].attributes.temperature) !== Math.round((d.obiettivo + 0.5) * 2) / 2 && ruolo === "principale") fuori.push({ action: "climate.set_temperature", target: { entity_id: id }, data: { temperature: Math.round((d.obiettivo + 0.5) * 2) / 2 } });
+    else if (!vuoleCaldo && stato === "heat" && m.climaDa) { fuori.push({ action: "climate.set_hvac_mode", target: { entity_id: id }, data: { hvac_mode: "off" } }); m.climaDa = 0; }
+  }
+
+  m.chiede = d.chiede;
+  stati.push({
+    entity_id: `sensor.riscaldamento_${norm(zona).replace(/ /g, "_")}`,
+    state: perche,
+    attributes: {
+      friendly_name: `Riscaldamento ${zona}`, icon: apri ? "mdi:radiator" : "mdi:radiator-off",
+      obiettivo: Math.round(d.obiettivo * 10) / 10, modalita: d.motivo, temperatura: d.stanza !== null ? Math.round(d.stanza * 10) / 10 : null,
+      termo: d.termo, scalda: apri, inerzia_imparata: m.k, gradi_ora_imparati: m.velocita,
+      valvole: d.valvole, clima: d.clima, in_casa: inCasa, in_arrivo: inArrivo, notte, esterna,
+    },
+  });
+}
+
+// caldaia: segno quando si spegne l'ultima zona
+const oraAccesa = Object.values(nuoveDecisioni).some((d) => d.valvolaAperta) || fuori.some((c) => /turn_on|open_valve/.test(c.action));
+if (mem.caldaiaEraAccesa && !oraAccesa) mem.caldaiaSpentaIl = ora;
+mem.caldaiaEraAccesa = oraAccesa;
+
+flow.set("memoria", mem);
+node.status({ fill: oraAccesa ? "red" : "green", shape: "dot", text: `${inCasa ? "in casa" : inArrivo ? "in arrivo" : "fuori"}${notte ? " · notte" : ""} · est ${esterna ?? "?"}° · ${Object.entries(nuoveDecisioni).map(([z, d]) => z + ":" + (d.chiede ? "ON" : "off")).join(" ")}` });
+
+return [
+  fuori.map((c) => ({ payload: c })),
+  avvisi.map((a) => ({ payload: { action: "persistent_notification.create", data: { title: "Riscaldamento", message: a } } })),
+  stati.map((s) => ({ topic: s.entity_id, payload: { state: s.state, attributes: s.attributes } })),
+];
