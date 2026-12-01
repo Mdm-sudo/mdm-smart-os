@@ -181,7 +181,7 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   }
   if (finestraAperta && !m.avvisoFinestra) { m.avvisoFinestra = ora; } if (!finestraAperta) m.avvisoFinestra = 0;
 
-  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta };
+  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta, automatico };
   if (chiede && valvole.length) qualcunaChiede = true;
 }
 
@@ -245,7 +245,10 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
     }
     if (vuoleCaldo && stato !== "heat") { fuori.push({ action: "climate.set_temperature", target: { entity_id: id }, data: { hvac_mode: "heat", temperature: Math.round((d.obiettivo + 0.5) * 2) / 2 } }); m.climaDa = ora; }
     else if (vuoleCaldo && t(S[id].attributes.temperature) !== Math.round((d.obiettivo + 0.5) * 2) / 2 && ruolo === "principale") fuori.push({ action: "climate.set_temperature", target: { entity_id: id }, data: { temperature: Math.round((d.obiettivo + 0.5) * 2) / 2 } });
-    else if (!vuoleCaldo && stato === "heat" && m.climaDa) { fuori.push({ action: "climate.set_hvac_mode", target: { entity_id: id }, data: { hvac_mode: "off" } }); m.climaDa = 0; }
+    else if (!vuoleCaldo && stato !== "off" && !estate && (d.automatico || !d.acceso || stato === "heat" && m.climaDa)) {
+      // in automatico (o zona spenta) il clima lo comanda il sistema: se non serve lo spengo
+      fuori.push({ action: "climate.set_hvac_mode", target: { entity_id: id }, data: { hvac_mode: "off" } }); m.climaDa = 0;
+    }
   }
 
   m.chiede = d.chiede;
