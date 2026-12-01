@@ -17,6 +17,7 @@ bash /tmp/mdm/apply-icons.sh /tmp/mdm/icons "$FRONTEND/static/icons"
 
 # 2b) Schermata di caricamento e accesso: logo MDM, sfondo scuro
 bash /tmp/mdm/schermata-avvio.sh "$FRONTEND"
+bash /tmp/mdm/colori-particelle.sh "$FRONTEND"
 
 # 3) Motore: traduzioni e nomi mostrati nell'interfaccia (solo file JSON,
 #    il codice Python non viene toccato per non rompere il funzionamento)
