@@ -154,6 +154,13 @@ async def _configura(hass: HomeAssistant, store: Store) -> None:
 
     await _attiva_automazioni_cliente(hass)
 
+    # Accesso remoto: appena il tecnico l'ha configurato parte da solo a ogni accensione
+    if "SUPERVISOR_TOKEN" in os.environ:
+        try:
+            await _accesso_remoto_sempre_attivo(Supervisor(hass))
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Accesso remoto: %s", err)
+
     if stato.get("fatto"):
         _avanzamento(hass, 100, "Pronto", True)
         return
@@ -395,3 +402,18 @@ async def _pulisci_http(hass: HomeAssistant) -> None:
     if await hass.async_add_executor_job(_togli):
         _LOGGER.info("Configurazione rete MDM già salvata: riga http tolta")
     ir.async_delete_issue(hass, "http", "yaml_still_present_after_migration")
+
+
+async def _accesso_remoto_sempre_attivo(sup: "Supervisor") -> None:
+    for app in (await sup.get("/addons")).get("addons", []):
+        if not str(app.get("slug", "")).endswith("_cloudflared"):
+            continue
+        info = await sup.get(f"/addons/{app['slug']}/info")
+        opzioni = info.get("options") or {}
+        if not (opzioni.get("external_hostname") or opzioni.get("tunnel_token")):
+            return  # non ancora configurato
+        if info.get("boot") != "auto" or not info.get("watchdog"):
+            await sup.post(f"/addons/{app['slug']}/options", {"boot": "auto", "watchdog": True})
+        if info.get("state") != "started":
+            await sup.post(f"/addons/{app['slug']}/start", timeout=600)
+        return
