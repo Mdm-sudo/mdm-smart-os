@@ -13,4 +13,5 @@ FROM ${UPSTREAM}
 COPY --from=lavoro /ha /usr/bin/ha
 COPY branding/banner.txt /etc/mdm/banner.txt
 COPY overlays/cli/cli.sh /usr/bin/cli.sh
-RUN chmod a+x /usr/bin/cli.sh
+COPY overlays/cli/mdm-tecnico /usr/bin/mdm-tecnico
+RUN chmod a+x /usr/bin/cli.sh /usr/bin/mdm-tecnico

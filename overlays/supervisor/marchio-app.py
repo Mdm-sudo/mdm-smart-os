@@ -29,6 +29,7 @@ _MDM_APP = {
     "zigbee2mqtt_edge": ("Zigbee2MQTT (2° coordinatore)", "Secondo coordinatore Zigbee per case grandi"),
     "hamh": ("Alexa e Google", "Comandi vocali in locale con Alexa e Google Home (Matter)"),
     "home-assistant-matter-hub": ("Alexa e Google", "Comandi vocali in locale con Alexa e Google Home (Matter)"),
+    "configurator": ("File editor", "Modifica i file di configurazione (solo tecnico)"),
     "cloudflared": ("Accesso remoto", "Collegamento sicuro da fuori casa e assistenza del tecnico (Cloudflare)"),
 }
 

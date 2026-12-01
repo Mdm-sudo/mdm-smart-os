@@ -1,0 +1,24 @@
+#!/bin/bash
+# Registrazione / cambio password del tecnico MDM, solo dalla tastiera del NUC.
+UTENTE="tecnico"
+echo
+echo "  ===== Registrazione tecnico MDM ====="
+echo "  Utente: ${UTENTE}"
+echo "  La password non si vede mentre la scrivi. Minimo 10 caratteri."
+echo
+for tentativo in 1 2 3; do
+  read -r -s -p "  Nuova password: " P1; echo
+  read -r -s -p "  Ripeti password: " P2; echo
+  if [ "${#P1}" -lt 10 ]; then echo "  ✘ Troppo corta (minimo 10 caratteri)."; continue; fi
+  if [ "$P1" != "$P2" ]; then echo "  ✘ Le due password non sono uguali."; continue; fi
+  if ha auth reset --username "$UTENTE" --password "$P1" >/dev/null 2>&1; then
+    unset P1 P2
+    echo "  ✔ Fatto. Ora entra dal browser con utente \"${UTENTE}\" e la password appena scelta."
+    exit 0
+  fi
+  echo "  ✘ Il sistema non è ancora pronto (sta ancora preparando). Riprova tra qualche minuto."
+  unset P1 P2
+  exit 1
+done
+echo "  ✘ Troppi tentativi."
+exit 1

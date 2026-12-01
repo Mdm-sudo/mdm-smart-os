@@ -38,6 +38,7 @@ REPOSITORY = [
 APP = [
     ("core_mosquitto", "Mosquitto (MQTT)", True),
     ("_nodered", "Node-RED", True),
+    ("core_configurator", "File editor", True),
     ("_zigbee2mqtt", "Zigbee2MQTT", None),  # parte solo se trova il coordinatore
     ("_hamh", "Alexa e Google (Matter Hub)", True),
     ("_cloudflared", "Accesso remoto (Cloudflared)", False),  # serve il token
@@ -72,6 +73,14 @@ MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     store: Store = Store(hass, 1, "mdm_setup")
+
+    # Account del tecnico: creato dal sistema, password solo dalla tastiera del NUC
+    from . import tecnico
+    try:
+        await tecnico.prepara(hass)
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("Account tecnico")
+    tecnico.sorveglia(hass)
 
     # Grafica MDM caricata sempre, anche nelle case installate prima
     from homeassistant.components.frontend import add_extra_js_url
