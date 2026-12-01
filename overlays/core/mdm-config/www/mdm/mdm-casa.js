@@ -37,6 +37,7 @@
       if (NASCOSTI.has(id)) return false;
       const e = reg[id];
       if (/zigbee2mqtt_bridge|_bridge_|permit_join|_restart$|_update$/.test(id)) return false; // parti tecniche
+      if (/^(input_boolean\.riscaldamento_|sensor\.riscaldamento_|input_datetime\.riscaldamento_)/.test(id)) return false; // nella pagina riscaldamento
       if (!e) return true;
       return !e.hidden && !e.entity_category;
     });
@@ -96,6 +97,33 @@
   function sfondo(nome) {
     if (!nome || nome === "nessuno") return undefined;
     return `url("${SFONDI}${nome}.svg") right top / cover no-repeat fixed, var(--primary-background-color)`;
+  }
+
+  // Zone del riscaldamento MDM: input_boolean "Riscaldamento X", input_number "X comfort/notte/fuori casa/doccia"
+  function zoneRiscaldamento(hass) {
+    const zone = [];
+    for (const id of Object.keys(hass.states)) {
+      const m = id.match(/^input_boolean\.riscaldamento_([a-z0-9_]+?)$/);
+      if (!m || m[1].endsWith("_automatico")) continue;
+      const z = m[1];
+      const nome = (hass.states[id].attributes.friendly_name || z).replace(/^Riscaldamento\s+/i, "");
+      const e = (x) => (hass.states[x] ? x : undefined);
+      zone.push({
+        nome, acceso: id, auto: e(`input_boolean.riscaldamento_${z}_automatico`),
+        comfort: e(`input_number.${z}_comfort`), notte: e(`input_number.${z}_notte`),
+        fuori_casa: e(`input_number.${z}_fuori_casa`), doccia: e(`input_number.${z}_doccia`),
+        stato: e(`sensor.riscaldamento_${z}`),
+      });
+    }
+    return zone.sort((a, b) => a.nome.localeCompare(b.nome, "it"));
+  }
+  function statoZona(hass, id) {
+    const a = hass.states[id]?.attributes || {};
+    const parti = [];
+    if (a.temperatura != null) parti.push(`${a.temperatura}°C`);
+    if (a.obiettivo != null) parti.push(`obiettivo ${a.obiettivo}°C (${a.modalita || ""})`);
+    parti.push(a.scalda ? "🔥 scalda" : hass.states[id].state);
+    return parti.join(" · ");
   }
 
   const indietro = (dove = "casa") => ({ type: "custom:mdm-indietro", naviga: `/lovelace/${dove}` });
@@ -189,6 +217,20 @@
         });
       }
 
+      // Riscaldamento MDM (creato dal flusso Node-RED): pagina setpoint
+      const risc = zoneRiscaldamento(hass);
+      const vedeRisc = risc.length && (hass.user?.is_admin || config.riscaldamento_cliente !== false);
+      if (vedeRisc) {
+        const scaldano = risc.filter((z) => z.stato && hass.states[z.stato]?.attributes?.scalda).map((z) => z.nome);
+        sezioni.push({
+          type: "grid",
+          cards: [
+            { type: "custom:mdm-titolo", titolo: "Riscaldamento" },
+            { type: "custom:mdm-pulsante", icona: "mdi:radiator", titolo: "Temperature e orari", sottotitolo: scaldano.length ? `Sta scaldando: ${scaldano.join(", ")}` : "Imposta i setpoint delle zone", naviga: "/lovelace/riscaldamento", colore: "#f97316", grid_options: { columns: 12 } },
+          ],
+        });
+      }
+
       sezioni.push({
         type: "grid",
         cards: [
@@ -204,6 +246,27 @@
           sections: [{ type: "grid", cards: [indietro(), { type: "custom:mdm-titolo", titolo: "Le mie automazioni", sottotitolo: "Accendi e spegni in automatico, agli orari che vuoi" }, { type: "custom:scheduler-card", grid_options: { columns: 12 } }] }],
         },
       ];
+
+      // Pagina setpoint riscaldamento
+      if (vedeRisc) {
+        const sezRisc = [];
+        for (const z of risc) {
+          const carte = [{ type: "custom:mdm-titolo", titolo: `Zona ${z.nome}`, sottotitolo: z.stato ? statoZona(hass, z.stato) : "" }];
+          if (z.acceso) carte.push({ type: "tile", entity: z.acceso, name: "Riscaldamento", icon: "mdi:radiator", grid_options: { columns: 6 } });
+          if (z.auto) carte.push({ type: "tile", entity: z.auto, name: "Automatico", icon: "mdi:brain", grid_options: { columns: 6 } });
+          for (const [chiave, etichetta, icona] of [["comfort", "Comfort", "mdi:home-thermometer"], ["notte", "Notte", "mdi:weather-night"], ["fuori_casa", "Fuori casa", "mdi:home-export-outline"], ["doccia", "Doccia", "mdi:shower"]]) {
+            if (z[chiave]) carte.push({ type: "tile", entity: z[chiave], name: etichetta, icon: icona, features: [{ type: "numeric-input", style: "buttons" }], features_position: "bottom", grid_options: { columns: 6, rows: 2 } });
+          }
+          if (z.stato) carte.push({ type: "tile", entity: z.stato, name: "Cosa sta facendo", icon: "mdi:information-outline", grid_options: { columns: 12 } });
+          sezRisc.push({ type: "grid", cards: carte });
+        }
+        const orari = ["sveglia", "letto", "doccia"].map((o) => `input_datetime.riscaldamento_${o}`).filter((id) => hass.states[id]);
+        if (orari.length) {
+          sezRisc.push({ type: "grid", cards: [{ type: "custom:mdm-titolo", titolo: "Orari", sottotitolo: "Sveglia, letto e doccia" }, ...orari.map((id) => ({ type: "tile", entity: id, grid_options: { columns: 4 } }))] });
+        }
+        sezRisc[0].cards.unshift(indietro());
+        viste.push({ title: "Riscaldamento", path: "riscaldamento", subview: true, type: "sections", max_columns: 3, background: bg, sections: sezRisc });
+      }
 
       // Analisi energia
       if (consumo) {

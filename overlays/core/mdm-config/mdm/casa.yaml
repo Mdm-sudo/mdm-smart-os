@@ -39,3 +39,7 @@ sottotitolo: Benvenuto nel tuo MDM Impianti smart
 # Sfondo: auto (meteo, notte, Natale, compleanni) oppure
 # sole, nuvole, pioggia, neve, notte, natale, compleanno, nessuno
 sfondo: auto
+
+# Pagina "Riscaldamento" (setpoint): il tecnico la vede sempre.
+# Il cliente la vede se qui c'è true, la nasconde con false.
+riscaldamento_cliente: true
