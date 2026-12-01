@@ -27,11 +27,16 @@ function trova(chi, domini) {
   if (!chi) return [];
   if (S[chi]) return [chi];
   const n = norm(chi);
-  return ids.filter((id) => (!domini || domini.includes(dominio(id))) && nome(id) === n);
+  const esatti = ids.filter((id) => (!domini || domini.includes(dominio(id))) && nome(id) === n);
+  if (esatti.length) return esatti;
+  // es. dispositivo Zigbee "Valvola Giorno" -> entità "Valvola Giorno Switch"
+  return ids.filter((id) => (!domini || domini.includes(dominio(id))) && nome(id).startsWith(n + " ")).slice(0, 1);
 }
 function sonde(prefisso, stanza) {
   const n = norm(prefisso + " " + stanza);
-  return ids.filter((id) => dominio(id) === "sensor" && (nome(id) === n || nome(id).startsWith(n + " ")) && ok(id)).map((id) => t(S[id].state)).filter((v) => v !== null);
+  // solo la temperatura (un sensore Zigbee "Sonda Cucina" ha anche umidità e batteria)
+  const temperatura = (id) => S[id].attributes.device_class === "temperature" || /°c|°f/i.test(S[id].attributes.unit_of_measurement || "");
+  return ids.filter((id) => dominio(id) === "sensor" && (nome(id) === n || nome(id).startsWith(n + " ")) && ok(id) && temperatura(id)).map((id) => t(S[id].state)).filter((v) => v !== null);
 }
 function aperture(stanza) {
   const n = norm(stanza);
