@@ -79,7 +79,7 @@ const esterna24 = media(mem.esterne.map(([, v]) => v));
 const estate = esterna24 !== null && esterna24 >= cfg.estate_da;
 
 // ---------- presenza ----------
-const allarme = ids.find((id) => dominio(id) === "alarm_control_panel");
+const allarme = (cfg.allarme && trova(cfg.allarme, ["alarm_control_panel"])[0]) || ids.find((id) => dominio(id) === "alarm_control_panel" && ok(id));
 const statoAllarme = allarme ? S[allarme].state : null;
 const persone = ids.filter((id) => dominio(id) === "person");
 const tracciati = persone.length ? persone : ids.filter((id) => dominio(id) === "device_tracker" && S[id].attributes.source_type === "gps");
@@ -131,7 +131,13 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   const tNotte = val("input_number", `${zona} notte`, z.notte);
   const tFuori = val("input_number", `${zona} fuori casa`, z.fuori_casa);
 
-  const stanza = media([].concat(...z.stanze.map((s) => sonde("Sonda", s))));
+  let stanza = media([].concat(...z.stanze.map((s) => sonde("Sonda", s))));
+  let sondaClima = false;
+  if (stanza === null) {
+    // zona senza "Sonda": uso la temperatura letta dal clima (meno precisa)
+    const daClima = (z.clima || []).map((c) => trova(c, ["climate"])[0]).filter((id) => ok(id)).map((id) => t(S[id].attributes.current_temperature)).filter((v) => v !== null);
+    if (daClima.length) { stanza = media(daClima); sondaClima = true; }
+  }
   const termo = Math.max(...[].concat(...z.stanze.map((s) => sonde("Termo", s))), -99);
   const termoOk = termo > -99 ? termo : null;
   const aperte = [].concat(...z.stanze.map(aperture)).filter((id) => S[id].state === "on");
@@ -190,7 +196,7 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   }
   if (finestraAperta && !m.avvisoFinestra) { m.avvisoFinestra = ora; } if (!finestraAperta) m.avvisoFinestra = 0;
 
-  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta, automatico };
+  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta, automatico, sondaClima };
   if (chiede && valvole.length) qualcunaChiede = true;
 }
 
@@ -270,7 +276,7 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
     attributes: {
       friendly_name: `Riscaldamento ${zona}`, icon: apri ? "mdi:radiator" : "mdi:radiator-off",
       obiettivo: Math.round(d.obiettivo * 10) / 10, modalita: d.motivo, temperatura: d.stanza !== null ? Math.round(d.stanza * 10) / 10 : null,
-      termo: d.termo, scalda: apri, inerzia_imparata: m.k, gradi_ora_imparati: m.velocita,
+      termo: d.termo, scalda: apri, sonda: d.sondaClima ? "dal clima (manca la Sonda)" : "Sonda", inerzia_imparata: m.k, gradi_ora_imparati: m.velocita,
       valvole: d.valvole, clima: d.clima, in_casa: inCasa, in_arrivo: inArrivo, notte, esterna,
     },
   });

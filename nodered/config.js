@@ -11,38 +11,30 @@
 // ============================================================
 flow.set("config", {
 
-  // ---------------- ZONE ----------------
-  // stanze: nomi come nelle sonde ("Sonda Cucina" -> "Cucina")
-  // valvole: nome o entity_id delle valvole/relè che aprono la zona
-  // clima: condizionatori della zona. Se la zona ha valvole il clima dà
-  //        solo una spinta; se non ne ha, il clima è il riscaldamento.
-  // comfort / notte / fuori_casa: temperature di partenza (poi le cambi
-  //        dai comandi "GIORNO comfort", "GIORNO notte", ... nell'app)
+  // ---------------- ZONE (casa Mirco) ----------------
   zone: {
     GIORNO: {
-      stanze: ["Cucina", "Sala"],
-      valvole: ["Valvola Giorno"],
-      clima: ["climate.salotto_condizionatore_sala"],
+      stanze: ["Sala Pranzo", "Cucina"],              // Sonda Sala Pranzo, TERMO Sala Pranzo (+ Sonda Cucina quando la metti)
+      valvole: ["switch.valvola_giorno"],
+      clima: ["climate.salotto_condizionatore_sala"], // solo spinta
       comfort: 20, notte: 18, fuori_casa: 17,
     },
     BAGNO: {
-      stanze: ["Bagno"],
-      valvole: ["Valvola Bagno"],
+      stanze: ["Bagno"],                              // Sonda Bagno, TERMO Bagno
+      valvole: ["switch.valvola_bagno"],
       comfort: 20, notte: 18, fuori_casa: 17,
-      doccia: true, doccia_temperatura: 23,   // spinta prima della doccia
+      doccia: true, doccia_temperatura: 23,
     },
     NOTTE: {
-      stanze: ["Ingresso", "Camera"],
-      clima: ["Clima Ingresso"],              // unica fonte di calore
+      stanze: ["Ingresso", "Camera"],                 // manca "Sonda Ingresso": per ora usa la temperatura del clima
+      clima: ["climate.ingresso_condizionatore_ingresso"], // unica fonte di calore
       comfort: 18, notte: 17, fuori_casa: 16,
     },
-    // PER AGGIUNGERE UNA ZONA copia un blocco qui sopra, es.:
-    // TAVERNA: { stanze: ["Taverna"], valvole: ["Valvola Taverna"], comfort: 19, notte: 17, fuori_casa: 16 },
   },
 
-  // ---------------- CALDAIA ----------------
-  // si accende solo quando almeno una zona con valvola chiede calore
+  // ---------------- CALDAIA E ALLARME ----------------
   caldaia: "switch.caldaia",
+  allarme: "alarm_control_panel.pannello_di_sicurezza_intelligente",
 
   // ---------------- ORARI DI PARTENZA ----------------
   // (poi li cambi dall'app: "Riscaldamento sveglia/letto/doccia")
