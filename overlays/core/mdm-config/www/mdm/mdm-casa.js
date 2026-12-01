@@ -36,10 +36,25 @@
     return Object.keys(hass.states).filter((id) => {
       if (NASCOSTI.has(id)) return false;
       const e = reg[id];
+      if (/zigbee2mqtt_bridge|_bridge_|permit_join|_restart$|_update$/.test(id)) return false; // parti tecniche
       if (!e) return true;
       return !e.hidden && !e.entity_category;
     });
   }
+
+  const funziona = (hass, id) => !["unavailable", "unknown"].includes(hass.states[id]?.state);
+
+  // Etichette scelte dal tecnico: "Comando rapido" e "Nascondi al cliente"
+  async function etichette(hass) {
+    try {
+      const lista = await hass.callWS({ type: "config/label_registry/list" });
+      const trova = (re) => lista.filter((l) => re.test(l.name || "")).map((l) => l.label_id);
+      return { rapidi: trova(/comand[oi] rapid/i), nascosti: trova(/nascond/i) };
+    } catch (e) {
+      return { rapidi: [], nascosti: [] };
+    }
+  }
+  const haEtichetta = (hass, id, lista) => lista.length && (hass.entities?.[id]?.labels || []).some((l) => lista.includes(l));
 
   function areaDi(hass, id) {
     const e = hass.entities?.[id];
@@ -89,7 +104,8 @@
   class MdmCasaStrategy extends HTMLElement {
     static async generate(config, hass) {
       config = config || {};
-      const ids = entitaVisibili(hass);
+      const et = await etichette(hass);
+      const ids = entitaVisibili(hass).filter((id) => !haEtichetta(hass, id, et.nascosti));
       const nomeSfondo = sceltaSfondo(hass, config);
       const bg = sfondo(nomeSfondo);
       const festeggiato = compleannoOggi(config);
@@ -121,13 +137,16 @@
 
       // Comandi rapidi
       let comandi = config.comandi;
+      const scelti = ids.filter((id) => haEtichetta(hass, id, et.rapidi));
+      if (!comandi && scelti.length) comandi = scelti;
       if (!comandi) {
         comandi = ids
+          .filter((id) => funziona(hass, id))
           .filter((id) => DOMINI_COMANDI.includes(id.split(".")[0]))
           .sort((a, b) => DOMINI_COMANDI.indexOf(a.split(".")[0]) - DOMINI_COMANDI.indexOf(b.split(".")[0]))
           .slice(0, 8);
         if (comandi.length < 4) {
-          comandi = comandi.concat(ids.filter((id) => /^(light|switch)\./.test(id)).slice(0, 8 - comandi.length));
+          comandi = comandi.concat(ids.filter((id) => funziona(hass, id) && /^(light|switch)\./.test(id)).slice(0, 8 - comandi.length));
         }
       }
       if (comandi.length) {
@@ -207,7 +226,8 @@
         kiosk_mode: {
           ...KIOSK,
           non_admin_settings: { ...KIOSK },
-          admin_settings: { ...KIOSK },
+          // Tecnico: menu laterale, barra in alto e matita per modificare
+          admin_settings: { ...KIOSK, hide_sidebar: false, hide_menubutton: false, hide_header: false, hide_edit_dashboard: false, hide_settings: false, hide_search: false, hide_account: false, hide_notifications: false, hide_overflow: false, block_context_menu: false, hide_dialog_header_settings: false, hide_dialog_header_overflow: false, hide_dialog_header_history: false, hide_dialog_history_show_more: false, hide_dialog_logbook_show_more: false },
           ...(config.kiosk_mode || {}),
         },
         views: viste,

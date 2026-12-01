@@ -68,7 +68,7 @@ class Supervisor:
             return d.get("data")
 
 
-MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=4"]
+MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=5"]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
