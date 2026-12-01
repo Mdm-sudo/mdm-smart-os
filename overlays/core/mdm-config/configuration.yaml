@@ -3,6 +3,9 @@
 
 default_config:
 
+# Collegamento account (SmartThings e altri servizi con accesso tramite il loro sito)
+cloud:
+
 frontend:
   themes: !include_dir_merge_named themes
 
