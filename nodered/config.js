@@ -22,7 +22,7 @@ flow.set("config", {
     GIORNO: {
       stanze: ["Cucina", "Sala"],
       valvole: ["Valvola Giorno"],
-      clima: ["Clima Sala"],
+      clima: ["climate.salotto_condizionatore_sala"],
       comfort: 20, notte: 18, fuori_casa: 17,
     },
     BAGNO: {
@@ -39,6 +39,10 @@ flow.set("config", {
     // PER AGGIUNGERE UNA ZONA copia un blocco qui sopra, es.:
     // TAVERNA: { stanze: ["Taverna"], valvole: ["Valvola Taverna"], comfort: 19, notte: 17, fuori_casa: 16 },
   },
+
+  // ---------------- CALDAIA ----------------
+  // si accende solo quando almeno una zona con valvola chiede calore
+  caldaia: "switch.caldaia",
 
   // ---------------- ORARI DI PARTENZA ----------------
   // (poi li cambi dall'app: "Riscaldamento sveglia/letto/doccia")

@@ -30,7 +30,16 @@ function trova(chi, domini) {
   const esatti = ids.filter((id) => (!domini || domini.includes(dominio(id))) && nome(id) === n);
   if (esatti.length) return esatti;
   // es. dispositivo Zigbee "Valvola Giorno" -> entità "Valvola Giorno Switch"
-  return ids.filter((id) => (!domini || domini.includes(dominio(id))) && nome(id).startsWith(n + " ")).slice(0, 1);
+  const lunghi = ids.filter((id) => (!domini || domini.includes(dominio(id))) && nome(id).startsWith(n + " "));
+  if (lunghi.length) return lunghi.slice(0, 1);
+  // es. "Clima Sala" -> "Salotto Condizionatore Sala": stesso tipo e stessa stanza nel nome
+  const parole = n.split(" ");
+  if (parole.length >= 2) {
+    const stanza = parole.slice(1).join(" ");
+    const simili = ids.filter((id) => (!domini || domini.includes(dominio(id))) && (" " + nome(id) + " ").includes(" " + stanza + " "));
+    if (simili.length === 1) return simili;
+  }
+  return [];
 }
 function sonde(prefisso, stanza) {
   const n = norm(prefisso + " " + stanza);
@@ -186,7 +195,9 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
 }
 
 // ---------- caldaia: ferma almeno N minuti dopo lo spegnimento ----------
-const caldaiaAccesa = Object.values(nuoveDecisioni).some((d) => d.valvolaAperta);
+const caldaia = cfg.caldaia ? trova(cfg.caldaia, ["switch", "input_boolean", "climate", "water_heater"])[0] : null;
+const caldaiaOn = (id) => id && ["on", "heat"].includes(S[id].state);
+const caldaiaAccesa = caldaia ? caldaiaOn(caldaia) : Object.values(nuoveDecisioni).some((d) => d.valvolaAperta);
 const pausa = !caldaiaAccesa && mem.caldaiaSpentaIl && ora - mem.caldaiaSpentaIl < cfg.pausa_caldaia_minuti * min;
 
 for (const [zona, d] of Object.entries(nuoveDecisioni)) {
@@ -252,6 +263,7 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
   }
 
   m.chiede = d.chiede;
+  d.apri = apri;
   stati.push({
     entity_id: `sensor.riscaldamento_${norm(zona).replace(/ /g, "_")}`,
     state: perche,
@@ -264,13 +276,20 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
   });
 }
 
-// caldaia: segno quando si spegne l'ultima zona
-const oraAccesa = Object.values(nuoveDecisioni).some((d) => d.valvolaAperta) || fuori.some((c) => /turn_on|open_valve/.test(c.action));
+// caldaia: accesa solo se almeno una zona con valvola chiede calore (e non è in pausa)
+const serveCaldaia = Object.values(nuoveDecisioni).some((d) => d.valvole.length && d.apri);
+if (caldaia) {
+  const dom = dominio(caldaia);
+  if (serveCaldaia && !caldaiaOn(caldaia)) fuori.push(dom === "climate" ? { action: "climate.set_hvac_mode", target: { entity_id: caldaia }, data: { hvac_mode: "heat" } } : { action: `${dom}.turn_on`, target: { entity_id: caldaia } });
+  if (!serveCaldaia && caldaiaOn(caldaia)) fuori.push(dom === "climate" ? { action: "climate.set_hvac_mode", target: { entity_id: caldaia }, data: { hvac_mode: "off" } } : { action: `${dom}.turn_off`, target: { entity_id: caldaia } });
+}
+// segno quando la caldaia si spegne (per la pausa)
+const oraAccesa = caldaia ? serveCaldaia : (Object.values(nuoveDecisioni).some((d) => d.valvolaAperta) || fuori.some((c) => /turn_on|open_valve/.test(c.action)));
 if (mem.caldaiaEraAccesa && !oraAccesa) mem.caldaiaSpentaIl = ora;
 mem.caldaiaEraAccesa = oraAccesa;
 
 flow.set("memoria", mem);
-node.status({ fill: oraAccesa ? "red" : "green", shape: "dot", text: `${inCasa ? "in casa" : inArrivo ? "in arrivo" : "fuori"}${notte ? " · notte" : ""} · est ${esterna ?? "?"}° · ${Object.entries(nuoveDecisioni).map(([z, d]) => z + ":" + (d.chiede ? "ON" : "off")).join(" ")}` });
+node.status({ fill: oraAccesa ? "red" : "green", shape: "dot", text: `${caldaia ? (oraAccesa ? "🔥 caldaia ON · " : "caldaia off · ") : ""}${inCasa ? "in casa" : inArrivo ? "in arrivo" : "fuori"}${notte ? " · notte" : ""} · est ${esterna ?? "?"}° · ${Object.entries(nuoveDecisioni).map(([z, d]) => z + ":" + (d.chiede ? "ON" : "off")).join(" ")}` });
 
 return [
   fuori.map((c) => ({ payload: c })),
