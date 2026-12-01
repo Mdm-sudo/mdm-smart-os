@@ -5,6 +5,11 @@ FROM ${UPSTREAM}
 ARG OWNER
 ARG VERSION_URL
 
+COPY overlays/supervisor/marchio-app.py /tmp/marchio-app.py
+RUN python3 /tmp/marchio-app.py \
+ && python3 -m compileall -q $(python3 -c 'import supervisor, os; print(os.path.dirname(supervisor.__file__))')/store/data.py \
+ && rm /tmp/marchio-app.py
+
 RUN set -eu; \
     SUP=$(python3 -c 'import supervisor, os; print(os.path.dirname(supervisor.__file__))'); \
     sed -i \

@@ -343,6 +343,27 @@
     }
   }
 
+  // Pulsante "Casa" nelle pagine del tecnico (senza menu laterale non c'è altro modo per tornare)
+  function pulsanteCasa() {
+    let b = document.getElementById("mdm-torna-casa");
+    const fuori = !location.pathname.startsWith("/lovelace") && location.pathname !== "/" && !location.pathname.startsWith("/auth") && !location.pathname.startsWith("/onboarding");
+    if (!fuori) { if (b) b.style.display = "none"; return; }
+    if (!b) {
+      b = document.createElement("button");
+      b.id = "mdm-torna-casa";
+      b.title = "Torna alla pagina Casa";
+      b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg><span>Casa</span>';
+      b.style.cssText = "position:fixed;left:16px;bottom:16px;z-index:9999;display:flex;align-items:center;gap:6px;padding:10px 16px 10px 12px;border:0;border-radius:24px;background:#8b5cf6;color:#fff;font:600 15px Roboto,system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.35);cursor:pointer";
+      b.onclick = () => {
+        history.pushState(null, "", "/lovelace/casa");
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      };
+      document.body.appendChild(b);
+    }
+    b.style.display = "flex";
+  }
+  setInterval(pulsanteCasa, 800);
+
   const def = (n, c) => { if (!customElements.get(n)) customElements.define(n, c); };
   def("ll-strategy-dashboard-mdm-casa", MdmCasaStrategy);
   def("mdm-benvenuto", MdmBenvenuto);

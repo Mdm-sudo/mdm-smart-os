@@ -19,6 +19,17 @@ bash /tmp/mdm/apply-icons.sh /tmp/mdm/icons "$FRONTEND/static/icons"
 bash /tmp/mdm/schermata-avvio.sh "$FRONTEND"
 bash /tmp/mdm/colori-particelle.sh "$FRONTEND"
 
+# Niente "Unisciti alla comunità" (forum, social, blog...) in fondo alle Impostazioni
+n=0
+while IFS= read -r -d '' f; do
+  grep -q '<ha-tip>' "$f" || continue
+  perl -pi -e 's#<ha-tip>#<ha-tip style="display:none">#g' "$f"
+  [ -f "$f.gz" ] && gzip -9 -n -k -f "$f"
+  if [ -f "$f.br" ]; then brotli -q 11 -f -k "$f"; fi
+  n=$((n + 1))
+done < <(find "$FRONTEND" -name "*.js" ! -name "*.map" -print0)
+echo "suggerimenti comunità nascosti: $n file"
+
 # 3) Motore: traduzioni e nomi mostrati nell'interfaccia (solo file JSON,
 #    il codice Python non viene toccato per non rompere il funzionamento)
 REBRAND_EXT="json" bash /tmp/mdm/rebrand-text.sh "$CORE"

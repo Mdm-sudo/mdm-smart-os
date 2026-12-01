@@ -67,7 +67,7 @@ class Supervisor:
             return d.get("data")
 
 
-MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=2"]
+MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=3"]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -121,6 +121,12 @@ def _avanzamento(hass: HomeAssistant, perc: int, passo: str, fatto: bool = False
 
 async def _configura(hass: HomeAssistant, store: Store) -> None:
     stato: dict = await store.async_load() or {}
+
+    # Dopo il primo avvio la rete è salvata dal sistema: tolgo la vecchia riga (e l'avviso)
+    try:
+        await _pulisci_http(hass)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Pulizia http: %s", err)
 
     # Pagina iniziale "Casa" per tutti, niente "Panoramica" standard
     try:
@@ -356,3 +362,27 @@ async def _aggiorna_di_notte(hass: HomeAssistant) -> None:
             await sup.post("/core/update", {"backup": True}, timeout=3600)
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("Aggiornamento notturno MDM: %s", err)
+
+
+async def _pulisci_http(hass: HomeAssistant) -> None:
+    from homeassistant.components.http.config import DATA_STORE
+    from homeassistant.helpers import issue_registry as ir
+
+    store = hass.data.get(DATA_STORE)
+    if store is None or not store.yaml_migration_done:
+        return
+    percorso = hass.config.path("configuration.yaml")
+
+    def _togli() -> bool:
+        with open(percorso, encoding="utf8") as f:
+            righe = f.readlines()
+        nuove = [r for r in righe if not r.startswith("http: !include mdm/http.yaml")]
+        if nuove == righe:
+            return False
+        with open(percorso, "w", encoding="utf8") as f:
+            f.writelines(nuove)
+        return True
+
+    if await hass.async_add_executor_job(_togli):
+        _LOGGER.info("Configurazione rete MDM già salvata: riga http tolta")
+    ir.async_delete_issue(hass, "http", "yaml_still_present_after_migration")
