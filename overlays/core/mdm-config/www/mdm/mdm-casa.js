@@ -113,6 +113,7 @@
         comfort: e(`input_number.${z}_comfort`), notte: e(`input_number.${z}_notte`),
         fuori_casa: e(`input_number.${z}_fuori_casa`), doccia: e(`input_number.${z}_doccia`),
         stato: e(`sensor.riscaldamento_${z}`),
+        termo_auto: e(`input_boolean.${z}_termo_automatico`), termo_max: e(`input_number.${z}_termo_max`), termo_min: e(`input_number.${z}_termo_min`),
       });
     }
     return zone.sort((a, b) => a.nome.localeCompare(b.nome, "it"));
@@ -261,6 +262,14 @@
           if (z.auto) carte.push({ type: "tile", entity: z.auto, name: "Automatico", icon: "mdi:brain", grid_options: { columns: 6 } });
           for (const [chiave, etichetta, icona] of [["comfort", "Comfort", "mdi:home-thermometer"], ["notte", "Notte", "mdi:weather-night"], ["fuori_casa", "Fuori casa", "mdi:home-export-outline"], ["doccia", "Doccia", "mdi:shower"]]) {
             if (z[chiave]) carte.push({ type: "tile", entity: z[chiave], name: etichetta, icon: icona, features: [{ type: "numeric-input", style: "buttons" }], features_position: "bottom", grid_options: { columns: 6, rows: 2 } });
+          }
+          // limiti dei termosifoni (solo zone con valvola)
+          if (z.termo_auto) carte.push({ type: "tile", entity: z.termo_auto, name: "Limiti termo automatici", icon: "mdi:auto-fix", grid_options: { columns: 12 } });
+          const autoTermo = z.termo_auto && hass.states[z.termo_auto]?.state === "on";
+          for (const [chiave, etichetta, icona] of [["termo_max", "Termo max (ferma)", "mdi:thermometer-chevron-up"], ["termo_min", "Termo min (riparte)", "mdi:thermometer-chevron-down"]]) {
+            if (!z[chiave]) continue;
+            if (autoTermo) carte.push({ type: "tile", entity: z.stato || z[chiave], name: etichetta + " · auto", icon: icona, state_content: [chiave], grid_options: { columns: 6 } });
+            else carte.push({ type: "tile", entity: z[chiave], name: etichetta, icon: icona, features: [{ type: "numeric-input", style: "buttons" }], features_position: "bottom", grid_options: { columns: 6, rows: 2 } });
           }
           if (z.stato) carte.splice(1, 0, { type: "tile", entity: z.stato, name: "Cosa sta facendo", icon: "mdi:information-outline", state_content: ["state", "temperatura", "obiettivo"], grid_options: { columns: 12 } });
           sezRisc.push({ type: "grid", cards: carte });

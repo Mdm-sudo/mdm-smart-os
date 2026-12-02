@@ -1,5 +1,6 @@
 // ============================================================
 //  MDM Smart – CERVELLO DEL RISCALDAMENTO (gira ogni minuto)
+//  VERSIONE 1.6
 //  Non serve toccare questo blocco: le impostazioni della casa
 //  sono nel blocco "⚙️ CONFIGURAZIONE CASA".
 // ============================================================
@@ -8,6 +9,7 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
+const VERSIONE = "1.6";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
@@ -363,7 +365,7 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
     entity_id: `sensor.riscaldamento_${norm(zona).replace(/ /g, "_")}`,
     state: perche,
     attributes: {
-      friendly_name: `Riscaldamento ${zona}`, icon: apri ? "mdi:radiator" : "mdi:radiator-off",
+      friendly_name: `Riscaldamento ${zona}`, versione: VERSIONE, icon: apri ? "mdi:radiator" : "mdi:radiator-off",
       obiettivo: Math.round(d.obiettivo * 10) / 10, modalita: d.motivo, temperatura: d.stanza !== null ? Math.round(d.stanza * 10) / 10 : null,
       termo: d.termo, termo_max: d.haValvole ? d.termoMax : null, termo_min: d.haValvole ? d.termoMin : null, limiti_termo: d.haValvole ? (d.termoAuto ? `automatici (correzione ${m.offsetTermo >= 0 ? "+" : ""}${m.offsetTermo}°)` : "impostati a mano") : null, sonde: d.idSonde, sonde_termo: d.idTermo, scalda: apri, origine_temperatura: d.sondaClima ? "dal clima (manca la Sonda)" : "Sonda", inerzia_imparata: m.k, gradi_ora_imparati: m.velocita,
       valvole: d.valvole, clima: d.clima, in_casa: inCasa, in_arrivo: inArrivo, notte, esterna,
@@ -374,7 +376,7 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
 const oraAccesa = caldaia ? (caldaiaComando === "accendi" || (caldaiaOra && !String(caldaiaComando).startsWith("spegni"))) : Object.values(nuoveDecisioni).some((d) => d.valvolaAperta);
 
 flow.set("memoria", mem);
-node.status({ fill: oraAccesa ? "red" : "green", shape: "dot", text: `${caldaia ? (oraAccesa ? "🔥 caldaia ON · " : "caldaia off · ") : ""}${inCasa ? "in casa" : inArrivo ? "in arrivo" : "fuori"}${notte ? " · notte" : ""} · est ${esterna ?? "?"}° · ${Object.entries(nuoveDecisioni).map(([z, d]) => z + ":" + (d.chiede ? "ON" : "off")).join(" ")}` });
+node.status({ fill: oraAccesa ? "red" : "green", shape: "dot", text: `v${VERSIONE} · ${caldaia ? (oraAccesa ? "🔥 caldaia ON · " : "caldaia off · ") : ""}${inCasa ? "in casa" : inArrivo ? "in arrivo" : "fuori"}${notte ? " · notte" : ""} · est ${esterna ?? "?"}° · ${Object.entries(nuoveDecisioni).map(([z, d]) => z + ":" + (d.chiede ? "ON" : "off")).join(" ")}` });
 
 return [
   fuori.map((c) => ({ payload: c })),
