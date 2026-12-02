@@ -1,0 +1,56 @@
+// ============================================================
+//  ⚙️ CONFIGURAZIONE CASA – l'unico blocco da modificare
+//  Dopo una modifica premi "Distribuisci" (Deploy) in alto a destra.
+//
+//  NOMI DA USARE NEI DISPOSITIVI (uguali in tutte le case):
+//    Sonda <Stanza>   = temperatura della stanza      es. "Sonda Cucina"
+//    TERMO <STANZA>   = sonda sul termosifone         es. "TERMO CUCINA"
+//    Sonda Esterna    = temperatura esterna (se manca usa il meteo)
+//    Finestre/porte   = sensori di apertura con il nome della stanza
+//                       es. "Finestra Cucina", "Porta Bagno" (solo dove ci sono)
+// ============================================================
+flow.set("config", {
+
+  // ---------------- ZONE ----------------
+  // Finché qui non c'è nessuna zona il riscaldamento resta fermo.
+  // Togli le // davanti e metti i nomi di questa casa, poi "Distribuisci".
+  zone: {
+    // GIORNO: {
+    //   stanze: ["Cucina", "Sala"],           // Sonda Cucina, TERMO CUCINA, ...
+    //   valvole: ["Valvola Giorno"],          // nome o switch.xxx
+    //   clima: ["Clima Sala"],                // facoltativo: con valvole fa solo da spinta
+    //   comfort: 20, notte: 18, fuori_casa: 17,
+    // },
+    // BAGNO: {
+    //   stanze: ["Bagno"], valvole: ["Valvola Bagno"],
+    //   comfort: 20, notte: 18, fuori_casa: 17, doccia: true, doccia_temperatura: 23,
+    // },
+    // NOTTE: { stanze: ["Camera"], clima: ["Clima Camera"], comfort: 18, notte: 17, fuori_casa: 16 },
+  },
+
+  // ---------------- CALDAIA E ALLARME ----------------
+  caldaia: "",          // es. "switch.caldaia" (vuoto = nessuna caldaia da comandare)
+  allarme: "",          // vuoto = trova da solo l'allarme
+
+  // ---------------- ORARI DI PARTENZA ----------------
+  // (poi li cambi dall'app: "Riscaldamento sveglia/letto/doccia")
+  sveglia: "06:30", letto: "22:30", doccia: "07:00",
+
+  // ---------------- REGOLE ----------------
+  pausa_caldaia_minuti: 60,     // caldaia ferma almeno 1 ora dopo lo spegnimento
+  valvola_chiude_dopo_minuti: 1, // impianto senza ricircolo: l'ultima valvola chiude solo
+                                 // quando la caldaia è spenta da almeno questi minuti
+  minimo_acceso_minuti: 10,     // niente accendi-spegni
+  termo_max_assoluto: 65,       // limiti termo automatici: mai sopra
+  termo_min_assoluto: 28,       //                          mai sotto
+  termo_differenza: 15,         // min = max - questa differenza
+  isteresi: 0.3,                // °C sotto l'obiettivo prima di accendere
+  spinta_clima_sotto: 1.5,      // il clima "spinta" parte solo se manca più di così
+  finestra_minuti: 2,           // finestra aperta da più di 2 min = zona ferma
+  antigelo: 7,                  // zona spenta: avviso se scende sotto
+  estate_da: 18,                // media esterna 24h sopra -> niente riscaldamento
+  rientro_km: 10,               // ti avvicini a casa entro 10 km -> scalda (0 = mai)
+  allarme_disattivo_vuol_dire_in_casa: true,
+});
+node.status({ fill: "green", shape: "dot", text: "configurazione caricata" });
+return msg;

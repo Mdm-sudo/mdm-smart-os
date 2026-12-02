@@ -218,6 +218,11 @@ async def _configura(hass: HomeAssistant, store: Store) -> None:
                 if not opzioni.get("credential_secret"):
                     opzioni["credential_secret"] = secrets.token_hex(16)
                 opzioni["ssl"] = False
+                # Flusso del riscaldamento MDM già dentro (solo se Node-RED è ancora vuoto)
+                comando = ('[ -s /config/flows.json ] || curl -fsSL --retry 5 '
+                           'https://mdm-sudo.github.io/mdm-smart-os/nodered/MDM-Riscaldamento-base.json -o /config/flows.json || true')
+                iniziali = [c for c in (opzioni.get("init_commands") or []) if "MDM-Riscaldamento" not in c]
+                opzioni["init_commands"] = iniziali + [comando]
             if fine == "_zigbee2mqtt":
                 porte = await _porte_zigbee(sup)
                 if porte:
