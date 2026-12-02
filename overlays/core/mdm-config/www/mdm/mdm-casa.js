@@ -161,8 +161,8 @@
         if (z[chiave]) carte.push({ type: "tile", entity: z[chiave], name: etichetta, icon: icona, features: [{ type: "numeric-input", style: "buttons" }], features_position: "bottom", grid_options: { columns: 6, rows: 2 } });
       }
       // limiti dei termosifoni
-      if (z.termo_auto) carte.push({ type: "tile", entity: z.termo_auto, name: "Limiti termo automatici", icon: "mdi:auto-fix", grid_options: { columns: 12 } });
       const autoTermo = z.termo_auto && hass.states[z.termo_auto]?.state === "on";
+      if (z.termo_auto) carte.push({ type: "tile", entity: z.termo_auto, name: autoTermo ? "Limiti termo: AUTOMATICI (tocca per impostarli tu)" : "Limiti termo: A MANO (tocca per automatici)", icon: "mdi:auto-fix", tap_action: { action: "toggle" }, grid_options: { columns: 12 } });
       for (const [chiave, etichetta, icona] of [["termo_max", "Termo max (ferma)", "mdi:thermometer-chevron-up"], ["termo_min", "Termo min (riparte)", "mdi:thermometer-chevron-down"]]) {
         if (!z[chiave]) continue;
         if (autoTermo) carte.push({ type: "tile", entity: z.stato || z[chiave], name: etichetta + " · auto", icon: icona, state_content: [chiave], grid_options: { columns: 6 } });
