@@ -280,6 +280,14 @@
         });
       }
 
+      // Schede aggiunte dal tecnico in mdm/casa.yaml
+      //   schede: visibili a tutti (anche al cliente) · schede_tecnico: solo per il tecnico
+      const extra = [...(Array.isArray(config.schede) ? config.schede : []), ...(hass.user?.is_admin && Array.isArray(config.schede_tecnico) ? config.schede_tecnico : [])]
+        .filter((c) => c && typeof c === "object" && c.type);
+      if (extra.length) {
+        sezioni.push({ type: "grid", cards: [{ type: "custom:mdm-titolo", titolo: config.titolo_schede || "In evidenza" }, ...extra.map((c) => ({ grid_options: { columns: 12 }, ...c }))] });
+      }
+
       // Riscaldamento MDM (creato dal flusso Node-RED): pagina setpoint
       const risc = zoneRiscaldamento(hass);
       const vedeRisc = risc.length && (hass.user?.is_admin || config.riscaldamento_cliente !== false);

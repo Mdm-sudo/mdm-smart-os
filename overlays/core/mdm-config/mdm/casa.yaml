@@ -56,3 +56,17 @@ ai_modello: qwen2.5:3b
 
 # Prezzo della corrente in euro al kWh (tutto compreso), per il costo dei consumi
 prezzo_kwh: 0.30
+
+# Schede in più nella pagina Casa (stesso formato delle schede della plancia)
+#   schede:          le vede anche il cliente
+#   schede_tecnico:  le vedi solo tu
+# titolo_schede: In evidenza
+# schede:
+#   - type: tile
+#     entity: input_number.giorno_comfort
+#     features: [{type: numeric-input, style: buttons}]
+#   - type: tile
+#     entity: climate.salotto_condizionatore_sala
+# schede_tecnico:
+#   - type: tile
+#     entity: sensor.riscaldamento_giorno
