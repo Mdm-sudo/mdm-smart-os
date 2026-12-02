@@ -45,6 +45,9 @@ flow.set("config", {
   valvola_chiude_dopo_minuti: 1, // impianto senza ricircolo: l'ultima valvola chiude solo
                                  // quando la caldaia è spenta da almeno questi minuti
   minimo_acceso_minuti: 10,     // niente accendi-spegni
+  termo_max_assoluto: 65,       // limiti termo automatici: mai sopra
+  termo_min_assoluto: 28,       //                          mai sotto
+  termo_differenza: 15,         // min = max - questa differenza
   isteresi: 0.3,                // °C sotto l'obiettivo prima di accendere
   spinta_clima_sotto: 1.5,      // il clima "spinta" parte solo se manca più di così
   finestra_minuti: 2,           // finestra aperta da più di 2 min = zona ferma

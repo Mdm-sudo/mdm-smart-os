@@ -178,6 +178,25 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   if (esterna !== null && automatico && esterna < 5 && motivo !== "fuori casa") obiettivo += Math.min(0.5, (5 - esterna) * 0.05);
 
   // ---- decisione ----
+  // ---- limiti dei TERMO (temperatura dei termosifoni) ----
+  // max: arrivati qui i termo hanno abbastanza calore -> fermo la caldaia
+  // min: sotto questa i termo non scaldano più -> se serve, riparto
+  // automatico: li calcolo dalla temperatura esterna e li correggo imparando
+  //             (se la stanza non arriva all'obiettivo alzo, se lo supera abbasso)
+  const haValvole = (z.valvole || []).length > 0;
+  const termoAuto = val("input_boolean", `${zona} termo automatico`, true);
+  m.offsetTermo = m.offsetTermo || 0;
+  let termoMax, termoMin;
+  if (termoAuto) {
+    const est = esterna !== null ? esterna : 5;
+    termoMax = Math.max(38, Math.min(cfg.termo_max_assoluto, 40 + (15 - est) * 1.0 + m.offsetTermo));
+    termoMin = Math.max(cfg.termo_min_assoluto, termoMax - cfg.termo_differenza);
+  } else {
+    termoMax = val("input_number", `${zona} termo max`, 55);
+    termoMin = val("input_number", `${zona} termo min`, 38);
+  }
+  termoMax = Math.round(termoMax); termoMin = Math.round(termoMin);
+
   let chiede = m.chiede || false;
   let perche = "";
   if (!acceso) { chiede = false; perche = "zona spenta"; }
@@ -187,12 +206,35 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   else {
     // inerzia dei termosifoni in ghisa: chiudo prima se il calore già nei termo basta
     const previsto = termoOk !== null && termoOk > stanza ? stanza + m.k * (termoOk - stanza) : stanza;
-    if (!chiede && stanza < obiettivo - cfg.isteresi) { chiede = true; perche = "sotto obiettivo"; }
-    else if (chiede && (stanza >= obiettivo || previsto >= obiettivo + 0.1)) { chiede = false; perche = previsto > stanza ? "il calore nei termo basta" : "obiettivo raggiunto"; }
+    const termoCaldi = haValvole && termoOk !== null && termoOk > termoMin;
+    if (!chiede && stanza < obiettivo - cfg.isteresi) {
+      if (termoCaldi) perche = `aspetto che i termo scendano sotto ${termoMin}° (ora ${termoOk.toFixed(0)}°)`;
+      else { chiede = true; perche = "sotto obiettivo"; }
+    }
+    else if (chiede && haValvole && termoOk !== null && termoOk >= termoMax) {
+      chiede = false; perche = `termo arrivati a ${termoMax}°: il calore basta`;
+      m.ciclo = { q: ora, obiettivo, picco: stanza };
+    }
+    else if (chiede && (stanza >= obiettivo || previsto >= obiettivo + 0.1)) {
+      chiede = false; perche = previsto > stanza ? "il calore nei termo basta" : "obiettivo raggiunto";
+      m.ciclo = { q: ora, obiettivo, picco: stanza };
+    }
     else perche = chiede ? "scaldo" : "temperatura ok";
   }
   // tempo minimo di accensione (no accendi-spegni)
-  if (!chiede && m.chiede && valvolaAperta && ora - m.accesaDa < cfg.minimo_acceso_minuti * min && acceso && !finestraAperta && !estate) { chiede = true; perche += " (minimo acceso)"; }
+  if (!chiede && m.chiede && valvolaAperta && ora - m.accesaDa < cfg.minimo_acceso_minuti * min && acceso && !finestraAperta && !estate) { chiede = true; perche += " (minimo acceso)"; m.ciclo = null; }
+
+  // apprendimento dei limiti termo: guardo per 2 ore dopo ogni spegnimento
+  if (m.ciclo && stanza !== null) {
+    m.ciclo.picco = Math.max(m.ciclo.picco, stanza);
+    if (ora - m.ciclo.q > 120 * min || chiede) {
+      if (termoAuto) {
+        if (m.ciclo.picco < m.ciclo.obiettivo - 0.3) m.offsetTermo = Math.min(15, m.offsetTermo + 1);      // non ci è arrivata: termo più caldi
+        else if (m.ciclo.picco > m.ciclo.obiettivo + 0.6) m.offsetTermo = Math.max(-10, m.offsetTermo - 1); // troppo caldo: termo più bassi, si risparmia
+      }
+      m.ciclo = null;
+    }
+  }
 
   // antigelo con zona spenta: solo un avviso
   if (!acceso && stanza !== null && stanza < cfg.antigelo && (!m.avvisoGelo || ora - m.avvisoGelo > 6 * 60 * min)) {
@@ -201,7 +243,7 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   }
   if (finestraAperta && !m.avvisoFinestra) { m.avvisoFinestra = ora; } if (!finestraAperta) m.avvisoFinestra = 0;
 
-  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta, automatico, sondaClima, idSonde: [].concat(...z.stanze.map((x) => sondeId("Sonda", x))), idTermo: [].concat(...z.stanze.map((x) => sondeId("Termo", x))) };
+  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta, automatico, sondaClima, termoMax, termoMin, termoAuto, haValvole, idSonde: [].concat(...z.stanze.map((x) => sondeId("Sonda", x))), idTermo: [].concat(...z.stanze.map((x) => sondeId("Termo", x))) };
   if (chiede && valvole.length) qualcunaChiede = true;
 }
 
@@ -323,7 +365,7 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
     attributes: {
       friendly_name: `Riscaldamento ${zona}`, icon: apri ? "mdi:radiator" : "mdi:radiator-off",
       obiettivo: Math.round(d.obiettivo * 10) / 10, modalita: d.motivo, temperatura: d.stanza !== null ? Math.round(d.stanza * 10) / 10 : null,
-      termo: d.termo, sonde: d.idSonde, sonde_termo: d.idTermo, scalda: apri, origine_temperatura: d.sondaClima ? "dal clima (manca la Sonda)" : "Sonda", inerzia_imparata: m.k, gradi_ora_imparati: m.velocita,
+      termo: d.termo, termo_max: d.haValvole ? d.termoMax : null, termo_min: d.haValvole ? d.termoMin : null, limiti_termo: d.haValvole ? (d.termoAuto ? `automatici (correzione ${m.offsetTermo >= 0 ? "+" : ""}${m.offsetTermo}°)` : "impostati a mano") : null, sonde: d.idSonde, sonde_termo: d.idTermo, scalda: apri, origine_temperatura: d.sondaClima ? "dal clima (manca la Sonda)" : "Sonda", inerzia_imparata: m.k, gradi_ora_imparati: m.velocita,
       valvole: d.valvole, clima: d.clima, in_casa: inCasa, in_arrivo: inArrivo, notte, esterna,
     },
   });
