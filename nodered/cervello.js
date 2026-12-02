@@ -1,6 +1,6 @@
 // ============================================================
 //  MDM Smart – CERVELLO DEL RISCALDAMENTO (gira ogni minuto)
-//  VERSIONE 1.10
+//  VERSIONE 1.11
 //  Non serve toccare questo blocco: le impostazioni della casa
 //  sono nel blocco "⚙️ CONFIGURAZIONE CASA".
 // ============================================================
@@ -9,7 +9,7 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
-const VERSIONE = "1.10";
+const VERSIONE = "1.11";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
@@ -226,8 +226,9 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
       if (termoCaldi) perche = `aspetto che i termo scendano sotto ${termoMin}° (ora ${termoOk.toFixed(0)}°)`;
       else { chiede = true; perche = "sotto obiettivo"; }
     }
-    else if (chiede && haValvole && termoOk !== null && m.storiaTermo && m.storiaTermo.length >= 4
-             && ora - m.accesaDa > 25 * min && termoOk > stanza + 10
+    else if (chiede && haValvole && termoOk !== null && m.storiaTermo && m.storiaTermo.length >= 15
+             && ora - m.storiaTermo[0][0] >= 19 * min
+             && ora - m.accesaDa > 35 * min && termoOk > stanza + 12
              && termoOk - Math.min(...m.storiaTermo.map(([, v]) => v)) < 1.0) {
       chiede = false; perche = `termo saturi a ${termoOk.toFixed(0)}° (non salgono più): basta così`;
       m.massimoVisto = m.massimoVisto ? Math.round((0.7 * m.massimoVisto + 0.3 * termoOk) * 10) / 10 : termoOk;
@@ -243,6 +244,8 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
     }
     else perche = chiede ? "scaldo" : "temperatura ok";
   }
+  // il massimo imparato segue i termo anche verso l'alto
+  if (termoOk !== null && m.massimoVisto && termoOk > m.massimoVisto) m.massimoVisto = Math.round(termoOk * 10) / 10;
   // storia dei termo degli ultimi 20 minuti (per capire se sono saturi)
   if (chiede && termoOk !== null) m.storiaTermo = (m.storiaTermo || []).concat([[ora, termoOk]]).filter(([q]) => ora - q <= 20 * min);
   else m.storiaTermo = [];
