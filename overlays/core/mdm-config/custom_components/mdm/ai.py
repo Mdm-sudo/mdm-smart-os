@@ -12,7 +12,7 @@ import json
 import logging
 import os
 
-from aiohttp import ClientTimeout, web
+from aiohttp import ClientTimeout, web  # noqa: F401
 
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
@@ -147,58 +147,209 @@ def _contesto(hass: HomeAssistant) -> str:
     return "Dispositivi della casa (entity_id | nome | stato):\n" + "\n".join(righe)
 
 
+CONTROLLO = """Rileggi con attenzione la richiesta del tecnico e la tua automazione.
+Richiesta: {domanda}
+
+Automazione:
+```yaml
+{yaml}
+```
+Controlla una per una: i trigger scattano davvero nel momento giusto? le condizioni sono giuste?
+le azioni fanno esattamente quello che è stato chiesto, sugli entity_id giusti? manca qualcosa?
+Se è tutto giusto rispondi solo: OK
+Se c'è un problema spiegalo in una riga e scrivi la versione corretta in un blocco ```yaml."""
+
+CORREGGI = """Il sistema ha controllato la tua automazione e ha trovato questi errori:
+{errori}
+
+Correggili. Usa SOLO entity_id e azioni che esistono nell'elenco dei dispositivi.
+Rispondi solo con l'automazione corretta in un blocco ```yaml."""
+
+
+def _estrai_yaml(testo: str) -> str | None:
+    import re
+
+    blocchi = re.findall(r"```(?:yaml|yml)?\s*\n(.*?)```", testo, re.S)
+    for b in blocchi:
+        if re.search(r"^\s*(triggers?|actions?|alias)\s*:", b, re.M):
+            return b.strip()
+    return None
+
+
+async def _verifica(hass: HomeAssistant, testo_yaml: str) -> tuple[list[str], dict | None]:
+    """Controlli veri del sistema: YAML valido, dispositivi esistenti, azioni esistenti, schema ufficiale."""
+    import re
+
+    import yaml as pyyaml
+
+    errori: list[str] = []
+    try:
+        dati = pyyaml.safe_load(testo_yaml)
+    except Exception as err:  # noqa: BLE001
+        return [f"YAML non valido: {err}"], None
+    if isinstance(dati, list):
+        dati = dati[0] if dati and isinstance(dati[0], dict) else None
+    if not isinstance(dati, dict):
+        return ["Il YAML non è un'automazione (serve un dizionario con alias, triggers, actions)"], None
+
+    domini = {s.domain for s in hass.states.async_all()}
+    testo = pyyaml.safe_dump(dati, allow_unicode=True)
+    for dom, ogg in set(re.findall(r"\b([a-z_]+)\.([a-z0-9_]+)\b", testo)):
+        eid = f"{dom}.{ogg}"
+        if dom in domini and hass.states.get(eid) is None:
+            errori.append(f"Il dispositivo {eid} non esiste in questa casa")
+
+    def azioni(x):
+        if isinstance(x, dict):
+            for k in ("action", "service"):
+                if isinstance(x.get(k), str) and "." in x[k] and "{{" not in x[k]:
+                    yield x[k]
+            for v in x.values():
+                yield from azioni(v)
+        elif isinstance(x, list):
+            for v in x:
+                yield from azioni(v)
+
+    for a in set(azioni(dati.get("actions", dati.get("action", [])))):
+        d, srv = a.split(".", 1)
+        if not hass.services.has_service(d, srv):
+            errori.append(f"L'azione {a} non esiste")
+
+    try:
+        from homeassistant.components.automation.config import async_validate_config_item
+
+        await async_validate_config_item(hass, "mdm_ai", dict(dati))
+    except Exception as err:  # noqa: BLE001
+        errori.append(f"Schema dell'automazione non valido: {err}")
+    return errori, dati
+
+
+class Lavori:
+    """Richieste all'AI che lavorano in sottofondo (anche a pagina chiusa)."""
+
+    def __init__(self, hass: HomeAssistant, motore: Motore) -> None:
+        from homeassistant.helpers.storage import Store
+
+        self.hass, self.motore = hass, motore
+        self.store = Store(hass, 1, "mdm_ai_lavori")
+        self.elenco: list[dict] = []
+        self.coda = asyncio.Lock()
+
+    async def carica(self) -> None:
+        self.elenco = (await self.store.async_load() or {}).get("lavori", [])
+        for l in self.elenco:
+            if l.get("stato") not in ("fatto", "errore"):
+                l["stato"], l["passi"] = "errore", l.get("passi", []) + ["interrotto da un riavvio"]
+
+    async def salva(self) -> None:
+        self.elenco = self.elenco[-30:]
+        await self.store.async_save({"lavori": self.elenco})
+
+    async def chiedi(self, messaggi: list[dict]) -> str:
+        sess = async_get_clientsession(self.hass)
+        async with sess.post(
+            self.motore.url + "/api/chat",
+            json={"model": _modello(self.hass), "messages": messaggi, "stream": False,
+                  "options": {"num_ctx": 8192, "temperature": 0.1, "num_predict": 1500}},
+            timeout=ClientTimeout(total=3 * 3600),
+        ) as r:
+            d = await r.json(content_type=None)
+        return (d.get("message") or {}).get("content", "")
+
+    def nuovo(self, domanda: str, storia: list[dict]) -> dict:
+        import time
+        import uuid
+
+        lavoro = {"id": uuid.uuid4().hex[:10], "domanda": domanda, "storia": storia[-8:], "stato": "in coda",
+                  "passi": [], "risposta": "", "yaml": None, "config": None, "controlli": [], "creato": time.time()}
+        self.elenco.append(lavoro)
+        self.hass.async_create_background_task(self.esegui(lavoro), f"mdm_ai_{lavoro['id']}")
+        return lavoro
+
+    async def esegui(self, l: dict) -> None:
+        async with self.coda:
+            try:
+                if not self.motore.url and not await self.motore.trova():
+                    raise RuntimeError("l'app AI locale non è avviata")
+                passo = lambda t: (l["passi"].append(t), self.hass.async_create_task(self.salva()))  # noqa: E731
+                l["stato"] = "lavoro"
+                base = [{"role": "system", "content": REGOLE + "\n\n" + _contesto(self.hass)}]
+                for m in l["storia"]:
+                    if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str):
+                        base.append({"role": m["role"], "content": m["content"][:3000]})
+                base.append({"role": "user", "content": l["domanda"]})
+                passo("penso alla risposta")
+                risposta = await self.chiedi(base)
+                testo_yaml = _estrai_yaml(risposta)
+                if testo_yaml:
+                    giri_controllo = 0
+                    for giro in range(1, 9):
+                        passo(f"controllo dell'automazione n.{giro}")
+                        errori, dati = await _verifica(self.hass, testo_yaml)
+                        if errori:
+                            passo("trovati errori: " + "; ".join(errori)[:300])
+                            nuova = await self.chiedi(base + [{"role": "assistant", "content": f"```yaml\n{testo_yaml}\n```"},
+                                                            {"role": "user", "content": CORREGGI.format(errori="\n".join("- " + e for e in errori))}])
+                            testo_yaml = _estrai_yaml(nuova) or testo_yaml
+                            continue
+                        # nessun errore tecnico: rilettura della logica (fino a 3 volte)
+                        if giri_controllo >= 3:
+                            break
+                        giri_controllo += 1
+                        passo("rileggo la logica rispetto alla richiesta")
+                        verdetto = await self.chiedi(base + [{"role": "user", "content": CONTROLLO.format(domanda=l["domanda"], yaml=testo_yaml)}])
+                        corretto = _estrai_yaml(verdetto)
+                        if not corretto or verdetto.strip().upper().startswith("OK"):
+                            break
+                        passo("migliorata: " + verdetto.split("\n")[0][:200])
+                        testo_yaml = corretto
+                    errori, dati = await _verifica(self.hass, testo_yaml)
+                    l["yaml"], l["config"] = testo_yaml, (dati if not errori else None)
+                    l["controlli"] = (["YAML valido", "tutti i dispositivi esistono", "tutte le azioni esistono", "schema ufficiale delle automazioni OK", "logica riletta rispetto alla richiesta"]
+                                      if not errori else ["⚠️ errori rimasti: " + "; ".join(errori)])
+                    spiegazione = risposta.split("```")[0].strip()
+                    risposta = (spiegazione + "\n\n" if spiegazione else "") + f"```yaml\n{testo_yaml}\n```"
+                l["risposta"], l["stato"] = risposta, "fatto"
+                passo("finito")
+            except Exception as err:  # noqa: BLE001
+                l["stato"], l["risposta"] = "errore", f"Errore: {err}"
+            await self.salva()
+
+
 class VistaAI(HomeAssistantView):
     url = "/api/mdm/ai"
     name = "api:mdm:ai"
     requires_auth = True
 
-    def __init__(self, motore: Motore) -> None:
-        self.motore = motore
+    def __init__(self, motore: Motore, lavori: Lavori) -> None:
+        self.motore, self.lavori = motore, lavori
 
     async def get(self, request: web.Request) -> web.Response:
         hass = request.app["hass"]
-        return self.json({"stato": self.motore.stato, "percentuale": self.motore.percentuale, "modello": _modello(hass)})
-
-    async def post(self, request: web.Request) -> web.StreamResponse:
-        hass: HomeAssistant = request.app["hass"]
-        user = request["hass_user"]
-        if not user.is_admin:
+        if not request["hass_user"].is_admin:
             return self.json_message("Solo per il tecnico", 403)
-        if not self.motore.url and not await self.motore.trova():
-            return self.json_message("L'app AI locale non è avviata", 503)
+        return self.json({
+            "stato": self.motore.stato, "percentuale": self.motore.percentuale, "modello": _modello(hass),
+            "lavori": [{k: v for k, v in l.items() if k != "storia"} for l in self.lavori.elenco[-20:]],
+        })
+
+    async def post(self, request: web.Request) -> web.Response:
+        if not request["hass_user"].is_admin:
+            return self.json_message("Solo per il tecnico", 403)
         dati = await request.json()
-        messaggi = [{"role": "system", "content": REGOLE + "\n\n" + _contesto(hass)}]
-        for m in (dati.get("messaggi") or [])[-12:]:
-            if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str):
-                messaggi.append({"role": m["role"], "content": m["content"][:4000]})
-        risposta = web.StreamResponse(headers={"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache"})
-        await risposta.prepare(request)
-        sess = async_get_clientsession(hass)
-        try:
-            async with sess.post(
-                self.motore.url + "/api/chat",
-                json={"model": _modello(hass), "messages": messaggi, "stream": True, "options": {"num_ctx": 8192, "temperature": 0.2}},
-                timeout=ClientTimeout(total=600),
-            ) as r:
-                async for riga in r.content:
-                    try:
-                        d = json.loads(riga)
-                    except ValueError:
-                        continue
-                    pezzo = (d.get("message") or {}).get("content")
-                    if pezzo:
-                        await risposta.write(pezzo.encode("utf8"))
-                    if d.get("done"):
-                        break
-        except Exception as err:  # noqa: BLE001
-            await risposta.write(f"\n[errore: {err}]".encode("utf8"))
-        await risposta.write_eof()
-        return risposta
+        domanda = str(dati.get("domanda") or "").strip()[:4000]
+        if not domanda:
+            return self.json_message("Domanda vuota", 400)
+        lavoro = self.lavori.nuovo(domanda, dati.get("storia") or [])
+        await self.lavori.salva()
+        return self.json({"id": lavoro["id"]})
 
 
 async def avvia(hass: HomeAssistant) -> None:
     motore = Motore(hass)
-    hass.http.register_view(VistaAI(motore))
+    lavori = Lavori(hass, motore)
+    await lavori.carica()
+    hass.http.register_view(VistaAI(motore, lavori))
     try:
         from homeassistant.components import panel_custom
 
@@ -208,7 +359,7 @@ async def avvia(hass: HomeAssistant) -> None:
             frontend_url_path="ai-tecnico",
             sidebar_title="AI tecnico",
             sidebar_icon="mdi:robot-outline",
-            module_url="/local/mdm/mdm-ai.js?v=1",
+            module_url="/local/mdm/mdm-ai.js?v=2",
             require_admin=True,
             config={},
         )
