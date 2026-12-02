@@ -1,6 +1,6 @@
 // ============================================================
 //  MDM Smart – CERVELLO DEL RISCALDAMENTO (gira ogni minuto)
-//  VERSIONE 1.7
+//  VERSIONE 1.8
 //  Non serve toccare questo blocco: le impostazioni della casa
 //  sono nel blocco "⚙️ CONFIGURAZIONE CASA".
 // ============================================================
@@ -9,7 +9,7 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
-const VERSIONE = "1.7";
+const VERSIONE = "1.8";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
@@ -153,10 +153,16 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   }
   const termo = Math.max(...[].concat(...z.stanze.map((s) => sonde("Termo", s))), -99);
   const termoOk = termo > -99 ? termo : null;
-  const aperte = [].concat(...z.stanze.map(aperture)).filter((id) => S[id].state === "on");
-  if (aperte.length) { m.finestraDa = m.finestraDa || ora; } else m.finestraDa = 0;
-  const finestraAperta = m.finestraDa && ora - m.finestraDa > cfg.finestra_minuti * min;
-
+  // finestre: zona ferma dopo pochi minuti; porte: solo se restano aperte a lungo
+  const sensori = [].concat(...z.stanze.map(aperture));
+  const eFinestra = (id) => nome(id).includes("finestra") || S[id].attributes.device_class === "window";
+  const finestreAperte = sensori.filter((id) => eFinestra(id) && S[id].state === "on");
+  const porteAperte = sensori.filter((id) => !eFinestra(id) && S[id].state === "on");
+  m.finestraDa = finestreAperte.length ? (m.finestraDa || ora) : 0;
+  m.portaDa = porteAperte.length ? (m.portaDa || ora) : 0;
+  const finestraAperta = (m.finestraDa && ora - m.finestraDa > cfg.finestra_minuti * min)
+    || (m.portaDa && ora - m.portaDa > (cfg.porta_minuti ?? 10) * min);
+  const aperturaMotivo = m.finestraDa && ora - m.finestraDa > cfg.finestra_minuti * min ? "finestra aperta" : "porta aperta da più di " + (cfg.porta_minuti ?? 10) + " min";
   const valvole = [].concat(...(z.valvole || []).map((v) => trova(v, ["switch", "valve", "climate", "input_boolean"])));
   const clima = [].concat(...(z.clima || []).map((v) => trova(v, ["climate"])));
   const valvolaAperta = valvole.some((id) => ["on", "open", "heat", "opening"].includes(S[id].state));
@@ -210,7 +216,7 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   let perche = "";
   if (!acceso) { chiede = false; perche = "zona spenta"; }
   else if (estate) { chiede = false; perche = "stagione calda"; }
-  else if (finestraAperta) { chiede = false; perche = "finestra aperta"; }
+  else if (finestraAperta) { chiede = false; perche = aperturaMotivo; }
   else if (stanza === null) { chiede = false; perche = "nessuna sonda trovata"; }
   else {
     // inerzia dei termosifoni in ghisa: chiudo prima se il calore già nei termo basta
@@ -355,6 +361,15 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
       m.misura = { q: ora, s: d.stanza };
     }
   } else m.misura = null;
+
+  // aiuto aria: es. deumidificatore in bagno acceso mentre i termo scaldano (muove l'aria)
+  for (const id of [].concat(...(z.aiuto_aria || []).map((v) => trova(v, ["switch", "fan", "humidifier", "input_boolean"])))) {
+    const dom = dominio(id);
+    const acceso = S[id].state === "on";
+    const vuole = d.acceso && !d.finestraAperta && (apri || (d.termo !== null && d.stanza !== null && d.termo > d.stanza + 8 && m.ariaDa));
+    if (vuole && !acceso) { fuori.push({ action: `${dom}.turn_on`, target: { entity_id: id } }); m.ariaDa = ora; }
+    else if (!vuole && acceso && m.ariaDa) { fuori.push({ action: `${dom}.turn_off`, target: { entity_id: id } }); m.ariaDa = 0; } // spengo solo se l'ho acceso io
+  }
 
   // clima: principale (unica fonte) o solo spinta
   for (const id of d.clima) {

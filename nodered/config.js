@@ -24,6 +24,7 @@ flow.set("config", {
       valvole: ["switch.valvola_bagno"],
       comfort: 20, notte: 18, fuori_casa: 17,
       doccia: true, doccia_temperatura: 23,
+      aiuto_aria: ["switch.deumidificatore"],         // acceso mentre i termo scaldano: muove l'aria
     },
     NOTTE: {
       stanze: ["Ingresso", "Camera"],                 // manca "Sonda Ingresso": per ora usa la temperatura del clima
@@ -51,6 +52,7 @@ flow.set("config", {
   isteresi: 0.3,                // °C sotto l'obiettivo prima di accendere
   spinta_clima_sotto: 1.5,      // il clima "spinta" parte solo se manca più di così
   finestra_minuti: 2,           // finestra aperta da più di 2 min = zona ferma
+  porta_minuti: 10,             // porta aperta da più di 10 min = zona ferma
   antigelo: 7,                  // zona spenta: avviso se scende sotto
   estate_da: 18,                // media esterna 24h sopra -> niente riscaldamento
   rientro_km: 10,               // ti avvicini a casa entro 10 km -> scalda (0 = mai)
