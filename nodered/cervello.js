@@ -1,6 +1,6 @@
 // ============================================================
 //  MDM Smart – CERVELLO DEL RISCALDAMENTO (gira ogni minuto)
-//  VERSIONE 1.12
+//  VERSIONE 1.13
 //  Non serve toccare questo blocco: le impostazioni della casa
 //  sono nel blocco "⚙️ CONFIGURAZIONE CASA".
 // ============================================================
@@ -9,7 +9,7 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
-const VERSIONE = "1.12";
+const VERSIONE = "1.13";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
@@ -298,6 +298,7 @@ const caldaiaOn = (id) => id && ["on", "heat"].includes(S[id].state);
 const aperta = (id) => ["on", "open", "heat", "opening"].includes(S[id].state);
 const caldaiaOra = caldaia ? caldaiaOn(caldaia) : Object.values(nuoveDecisioni).some((d) => d.valvolaAperta);
 if (mem.caldaiaEraAccesa && !caldaiaOra) mem.caldaiaSpentaIl = ora;   // spegnimento VISTO dal dispositivo
+if (!mem.caldaiaEraAccesa && caldaiaOra) mem.caldaiaAccesaIl = ora;    // accensione VISTA dal dispositivo
 mem.caldaiaEraAccesa = caldaiaOra;
 const pausa = !caldaiaOra && mem.caldaiaSpentaIl && ora - mem.caldaiaSpentaIl < cfg.pausa_caldaia_minuti * min;
 const dopoSpegnimento = (cfg.valvola_chiude_dopo_minuti ?? 3) * min;
@@ -312,6 +313,22 @@ for (const d of Object.values(nuoveDecisioni)) {
     d.perche2 = `pausa caldaia (${Math.ceil((cfg.pausa_caldaia_minuti * min - (ora - mem.caldaiaSpentaIl)) / min)} min)`;
   }
 }
+// 1b) APPROFITTO della caldaia: se una zona scalda, apro anche le altre zone con valvola
+//     che sono sotto il loro obiettivo (anche di poco), così non devono aspettare la pausa di 1 ora
+const qualcunaScalda = Object.values(nuoveDecisioni).some((d) => d.valvole.length && d.apri);
+if (qualcunaScalda) {
+  for (const d of Object.values(nuoveDecisioni)) {
+    if (d.apri || !d.valvole.length || !d.acceso || d.finestraAperta || estate || d.stanza === null) continue;
+    const termoPieni = d.termo !== null && d.termoMax && d.termo >= d.termoMax;
+    if (d.stanza < d.obiettivo && !termoPieni) {
+      d.apri = true;
+      d.m.chiede = true;
+      d.perche2 = "approfitto della caldaia accesa";
+      d.m.accesaDa = d.m.accesaDa && d.valvolaAperta ? d.m.accesaDa : ora;
+    }
+  }
+}
+
 // 2) caldaia
 const tutteLeValvole = [].concat(...Object.values(nuoveDecisioni).map((d) => d.valvole));
 const valvoleAperte = tutteLeValvole.filter(aperta);
@@ -326,6 +343,9 @@ if (caldaia) {
     fuori.unshift(spegni);
     if (!mem.avvisoValvole || ora - mem.avvisoValvole > 30 * min) { mem.avvisoValvole = ora; avvisi.push("⚠️ Caldaia accesa con tutte le valvole chiuse: spenta subito. Controlla le valvole."); }
   } else if (serveCaldaia && !caldaiaOra) { caldaiaComando = "accendi"; fuori.push(accendi); }
+  else if (!serveCaldaia && caldaiaOra && mem.caldaiaAccesaIl && ora - mem.caldaiaAccesaIl < cfg.minimo_acceso_minuti * min && valvoleAperte.length) {
+    caldaiaComando = "tengo accesa (minimo " + cfg.minimo_acceso_minuti + " min)";
+  }
   else if (!serveCaldaia && caldaiaOra) { caldaiaComando = "spegni"; fuori.unshift(spegni); }
 }
 // la caldaia è (o potrebbe essere) ancora calda e in moto: serve almeno una valvola aperta
