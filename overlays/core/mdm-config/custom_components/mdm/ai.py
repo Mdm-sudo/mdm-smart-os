@@ -84,8 +84,12 @@ class Motore:
                 self.stato = "app AI locale non trovata nel negozio"
                 return
             if not app.get("installed"):
-                self.stato = "installo l'app AI locale"
-                await sup.post(f"/store/addons/{app['slug']}/install", {}, timeout=1800)
+                self.stato = "installo l'app AI locale (circa 3 GB)"
+                try:
+                    await sup.post(f"/store/addons/{app['slug']}/install", {}, timeout=3600)
+                except Exception as err:  # noqa: BLE001
+                    if "already installed" not in str(err):  # installata a mano nel frattempo: va bene
+                        raise
             info = await sup.get(f"/addons/{app['slug']}/info")
             if info.get("state") != "started":
                 await sup.post(f"/addons/{app['slug']}/options", {"boot": "auto", "watchdog": True, "auto_update": False})
@@ -102,9 +106,11 @@ class Motore:
             return
         await asyncio.sleep(120)  # lascio partire prima tutto il resto
         await self.installa()
-        for _ in range(60):
+        for giro in range(120):
             if await self.trova():
                 break
+            if giro % 4 == 3:
+                await self.installa()  # installata ma ferma: la riavvio
             await asyncio.sleep(30)
         else:
             self.stato = "app AI locale non avviata"
