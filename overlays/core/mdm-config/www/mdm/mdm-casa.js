@@ -70,7 +70,7 @@
       return id.startsWith("sensor.") && a.device_class === "power" && !isNaN(parseFloat(hass.states[id].state));
     });
     // solo un contatore generale riconoscibile, mai il consumo di un singolo apparecchio
-    return candidati.find((id) => /casa|total|generale|contatore|quadro|rete|grid|house|home|shelly_?em|_em_|3em|pro_?em/i.test(id + " " + (hass.states[id].attributes.friendly_name || "")));
+    return candidati.find((id) => /casa|total|generale|contatore|quadro|rete|grid|house|home|consum|lettura|shelly_?em|_em_|3em|pro_?em/i.test(id + " " + (hass.states[id].attributes.friendly_name || "")));
   }
 
   function compleannoOggi(config) {
@@ -224,6 +224,8 @@
           cards: [
             { type: "custom:mdm-titolo", titolo: "Monitoraggio Energia", sottotitolo: "Gestione consumi e statistiche" },
             { type: "custom:mdm-pulsante", icona: "mdi:flash", titolo: "Istantaneo", entita: consumo, colore: "#ef4444" },
+            ...(hass.states["sensor.energia_oggi"] ? [{ type: "custom:mdm-pulsante", icona: "mdi:calendar-today", titolo: "Oggi", entita: "sensor.energia_oggi", colore: "#f59e0b", naviga: "/lovelace/energia" }] : []),
+            ...(hass.states["sensor.costo_energia_mese"] ? [{ type: "custom:mdm-pulsante", icona: "mdi:currency-eur", titolo: "Spesa del mese", entita: "sensor.costo_energia_mese", colore: "#22c55e", naviga: "/lovelace/energia" }] : []),
             { type: "custom:mdm-pulsante", icona: "mdi:chart-box-outline", titolo: "Analisi Energia", sottotitolo: "Grafici e Storico", naviga: "/lovelace/energia", colore: "#22c55e" },
           ],
         });
@@ -313,12 +315,17 @@
 
       // Analisi energia
       if (consumo) {
-        const energia = ids.filter((id) => id.startsWith("sensor.") && hass.states[id].attributes.device_class === "energy" && hass.states[id].attributes.state_class);
+        const energia = ids.filter((id) => id.startsWith("sensor.") && !/^sensor\.energia_(casa|oggi|mese)$/.test(id) && hass.states[id].attributes.device_class === "energy" && hass.states[id].attributes.state_class);
         const carte = [
           indietro(),
           { type: "custom:mdm-titolo", titolo: "Analisi Energia", sottotitolo: "Consumi di oggi e degli ultimi giorni" },
+          ...["sensor.energia_oggi", "sensor.costo_energia_oggi", "sensor.energia_mese", "sensor.costo_energia_mese"].filter((e) => hass.states[e]).map((e) => ({ type: "tile", entity: e, grid_options: { columns: 6 } })),
           { type: "history-graph", title: "Potenza (ultime 24 ore)", hours_to_show: 24, entities: [consumo], grid_options: { columns: 12 } },
         ];
+        if (hass.states["sensor.energia_casa"]) {
+          carte.push({ type: "statistics-graph", title: "Consumo al giorno (kWh)", chart_type: "bar", period: "day", days_to_show: 30, stat_types: ["change"], entities: ["sensor.energia_casa"], grid_options: { columns: 12 } });
+          carte.push({ type: "statistics-graph", title: "Consumo al mese (kWh)", chart_type: "bar", period: "month", days_to_show: 365, stat_types: ["change"], entities: ["sensor.energia_casa"], grid_options: { columns: 12 } });
+        }
         if (energia.length) {
           carte.push({ type: "statistics-graph", title: "Energia al giorno", chart_type: "bar", period: "day", days_to_show: 14, stat_types: ["change"], entities: energia.slice(0, 4), grid_options: { columns: 12 } });
         }

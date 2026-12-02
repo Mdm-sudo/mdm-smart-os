@@ -68,7 +68,7 @@ class Supervisor:
             return d.get("data")
 
 
-MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=7"]
+MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=8"]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -89,6 +89,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # Le parti MDM si aggiornano da sole dal canale MDM (subito dopo l'accensione e di notte)
     from . import aggiornamento
     aggiornamento.avvia(hass)
+
+    # Consumi di energia (kWh, oggi, mese, costo) dal sensore di potenza del contatore
+    from homeassistant.helpers.discovery import async_load_platform
+    hass.async_create_task(async_load_platform(hass, "sensor", DOMAIN, {}, config))
 
     # AI tecnico: intelligenza artificiale locale sulla RAM del NUC
     from . import ai

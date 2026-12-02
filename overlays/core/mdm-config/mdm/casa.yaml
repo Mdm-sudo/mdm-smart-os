@@ -53,3 +53,6 @@ attesa_aggiornamenti_giorni: 10
 ai: true
 # Modello: qwen2.5:3b (consigliato, ~2 GB) oppure qwen2.5:1.5b (più veloce, meno bravo)
 ai_modello: qwen2.5:3b
+
+# Prezzo della corrente in euro al kWh (tutto compreso), per il costo dei consumi
+prezzo_kwh: 0.30
