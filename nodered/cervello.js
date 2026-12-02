@@ -1,6 +1,6 @@
 // ============================================================
 //  MDM Smart – CERVELLO DEL RISCALDAMENTO (gira ogni minuto)
-//  VERSIONE 1.11
+//  VERSIONE 1.12
 //  Non serve toccare questo blocco: le impostazioni della casa
 //  sono nel blocco "⚙️ CONFIGURAZIONE CASA".
 // ============================================================
@@ -9,7 +9,7 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
-const VERSIONE = "1.11";
+const VERSIONE = "1.12";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
@@ -137,7 +137,21 @@ let qualcunaChiede = false;
 const nuoveDecisioni = {};
 
 for (const [zona, z] of Object.entries(cfg.zone)) {
-  const m = mem.zone[zona] = mem.zone[zona] || { k: 0.03, velocita: 1.0, accesaDa: 0, spentaDa: 0, osserva: null, finestraDa: 0 };
+  if (!mem.zone[zona]) {
+    // dopo un'importazione o un riavvio: riprendo quello che aveva imparato (salvato nel sensore di stato)
+    const vecchio = S[`sensor.riscaldamento_${norm(zona).replace(/ /g, "_")}`];
+    const a = (vecchio && vecchio.attributes) || {};
+    mem.zone[zona] = {
+      k: typeof a.inerzia_imparata === "number" ? a.inerzia_imparata : 0.03,
+      velocita: typeof a.gradi_ora_imparati === "number" ? a.gradi_ora_imparati : 1.0,
+      offsetTermo: typeof a.correzione_termo === "number" ? a.correzione_termo : 0,
+      massimoVisto: typeof a.termo_massimo_imparato === "number" ? a.termo_massimo_imparato : undefined,
+      accesaDa: 0, spentaDa: 0, osserva: null, finestraDa: 0,
+    };
+    if (!mem.giorno && typeof a.caldaia_accensioni_oggi === "number" && a.giorno === new Date().toDateString())
+      mem.giorno = { data: a.giorno, accensioni: a.caldaia_accensioni_oggi, minuti: a.caldaia_minuti_oggi || 0, ieri: a.caldaia_ieri || null };
+  }
+  const m = mem.zone[zona];
   const acceso = val("input_boolean", `Riscaldamento ${zona}`, true);
   const automatico = val("input_boolean", `Riscaldamento ${zona} automatico`, true);
   const comfort = val("input_number", `${zona} comfort`, z.comfort);
@@ -204,7 +218,6 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   if (termoAuto) {
     const est = esterna !== null ? esterna : 5;
     termoMax = Math.max(38, Math.min(cfg.termo_max_assoluto, 40 + (15 - est) * 1.0 + m.offsetTermo));
-    if (m.massimoVisto) termoMax = Math.min(termoMax, m.massimoVisto - 1); // i termo di questa zona più di così non arrivano
     termoMin = Math.max(cfg.termo_min_assoluto, termoMax - cfg.termo_differenza);
   } else {
     termoMax = val("input_number", `${zona} termo max`, 55);
@@ -232,6 +245,7 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
              && termoOk - Math.min(...m.storiaTermo.map(([, v]) => v)) < 1.0) {
       chiede = false; perche = `termo saturi a ${termoOk.toFixed(0)}° (non salgono più): basta così`;
       m.massimoVisto = m.massimoVisto ? Math.round((0.7 * m.massimoVisto + 0.3 * termoOk) * 10) / 10 : termoOk;
+      if (termoMax > termoOk + 2) m.offsetTermo = Math.max(-10, m.offsetTermo - 1); // il max era troppo alto: lo avvicino piano piano
       m.ciclo = { q: ora, obiettivo, picco: stanza };
     }
     else if (chiede && haValvole && termoOk !== null && termoOk >= termoMax) {
@@ -244,8 +258,6 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
     }
     else perche = chiede ? "scaldo" : "temperatura ok";
   }
-  // il massimo imparato segue i termo anche verso l'alto
-  if (termoOk !== null && m.massimoVisto && termoOk > m.massimoVisto) m.massimoVisto = Math.round(termoOk * 10) / 10;
   // storia dei termo degli ultimi 20 minuti (per capire se sono saturi)
   if (chiede && termoOk !== null) m.storiaTermo = (m.storiaTermo || []).concat([[ora, termoOk]]).filter(([q]) => ora - q <= 20 * min);
   else m.storiaTermo = [];
@@ -403,7 +415,7 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
     attributes: {
       friendly_name: `Riscaldamento ${zona}`, versione: VERSIONE,
       caldaia_accensioni_oggi: mem.giorno ? mem.giorno.accensioni : 0, caldaia_minuti_oggi: mem.giorno ? Math.round(mem.giorno.minuti) : 0, caldaia_ieri: mem.giorno ? mem.giorno.ieri : null,
-      termo_massimo_imparato: m.massimoVisto || null,
+      termo_massimo_imparato: m.massimoVisto || null, correzione_termo: m.offsetTermo || 0, giorno: mem.giorno ? mem.giorno.data : null,
       caldaia: caldaia || null, aperture: d.sensoriAperture || [],
       aiuto_aria: [].concat(...(z.aiuto_aria || []).map((v) => trova(v, ["switch", "fan", "humidifier", "input_boolean"]))), icon: apri ? "mdi:radiator" : "mdi:radiator-off",
       obiettivo: Math.round(d.obiettivo * 10) / 10, modalita: d.motivo, temperatura: d.stanza !== null ? Math.round(d.stanza * 10) / 10 : null,

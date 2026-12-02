@@ -119,7 +119,7 @@ jobs:
           SHA="$(sha256sum site/mdm-config.tar.gz | cut -d' ' -f1)"
           printf '{"versione": %s, "sha256": "%s", "file": "mdm-config.tar.gz"}\n' "$V" "$SHA" > site/mdm-config.json
           cat site/mdm-config.json
-          mkdir -p site/nodered && cp nodered/MDM-Riscaldamento-base.json site/nodered/
+          mkdir -p site/nodered && cp nodered/MDM-Riscaldamento-base.json nodered/cervello.js site/nodered/
           scripts/make-version-json.sh upstream.json site/stable.json
           for f in apparmor.txt apparmor_stable.txt; do
             curl -fsSL "https://version.home-assistant.io/$f" -o "site/$f"
