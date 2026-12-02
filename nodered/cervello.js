@@ -41,6 +41,11 @@ function trova(chi, domini) {
   }
   return [];
 }
+function sondeId(prefisso, stanza) {
+  const n = norm(prefisso + " " + stanza);
+  const temperatura = (id) => S[id].attributes.device_class === "temperature" || /°c|°f/i.test(S[id].attributes.unit_of_measurement || "");
+  return ids.filter((id) => dominio(id) === "sensor" && (nome(id) === n || nome(id).startsWith(n + " ")) && temperatura(id));
+}
 function sonde(prefisso, stanza) {
   const n = norm(prefisso + " " + stanza);
   // solo la temperatura (un sensore Zigbee "Sonda Cucina" ha anche umidità e batteria)
@@ -196,7 +201,7 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   }
   if (finestraAperta && !m.avvisoFinestra) { m.avvisoFinestra = ora; } if (!finestraAperta) m.avvisoFinestra = 0;
 
-  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta, automatico, sondaClima };
+  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta, automatico, sondaClima, idSonde: [].concat(...z.stanze.map((x) => sondeId("Sonda", x))), idTermo: [].concat(...z.stanze.map((x) => sondeId("Termo", x))) };
   if (chiede && valvole.length) qualcunaChiede = true;
 }
 
@@ -276,7 +281,7 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
     attributes: {
       friendly_name: `Riscaldamento ${zona}`, icon: apri ? "mdi:radiator" : "mdi:radiator-off",
       obiettivo: Math.round(d.obiettivo * 10) / 10, modalita: d.motivo, temperatura: d.stanza !== null ? Math.round(d.stanza * 10) / 10 : null,
-      termo: d.termo, scalda: apri, sonda: d.sondaClima ? "dal clima (manca la Sonda)" : "Sonda", inerzia_imparata: m.k, gradi_ora_imparati: m.velocita,
+      termo: d.termo, sonde: d.idSonde, sonde_termo: d.idTermo, scalda: apri, origine_temperatura: d.sondaClima ? "dal clima (manca la Sonda)" : "Sonda", inerzia_imparata: m.k, gradi_ora_imparati: m.velocita,
       valvole: d.valvole, clima: d.clima, in_casa: inCasa, in_arrivo: inArrivo, notte, esterna,
     },
   });

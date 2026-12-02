@@ -252,12 +252,17 @@
         const sezRisc = [];
         for (const z of risc) {
           const carte = [{ type: "custom:mdm-titolo", titolo: `Zona ${z.nome}`, sottotitolo: z.stato ? statoZona(hass, z.stato) : "" }];
+          // temperature istantanee: stanze (Sonda), termosifoni (TERMO), clima
+          const a = (z.stato && hass.states[z.stato]?.attributes) || {};
+          for (const id of a.sonde || []) if (hass.states[id]) carte.push({ type: "tile", entity: id, icon: "mdi:home-thermometer-outline", grid_options: { columns: 6 } });
+          for (const id of a.sonde_termo || []) if (hass.states[id]) carte.push({ type: "tile", entity: id, icon: "mdi:radiator", color: "deep-orange", grid_options: { columns: 6 } });
+          for (const id of a.clima || []) if (hass.states[id]) carte.push({ type: "tile", entity: id, state_content: ["current_temperature", "hvac_action"], grid_options: { columns: 6 } });
           if (z.acceso) carte.push({ type: "tile", entity: z.acceso, name: "Riscaldamento", icon: "mdi:radiator", grid_options: { columns: 6 } });
           if (z.auto) carte.push({ type: "tile", entity: z.auto, name: "Automatico", icon: "mdi:brain", grid_options: { columns: 6 } });
           for (const [chiave, etichetta, icona] of [["comfort", "Comfort", "mdi:home-thermometer"], ["notte", "Notte", "mdi:weather-night"], ["fuori_casa", "Fuori casa", "mdi:home-export-outline"], ["doccia", "Doccia", "mdi:shower"]]) {
             if (z[chiave]) carte.push({ type: "tile", entity: z[chiave], name: etichetta, icon: icona, features: [{ type: "numeric-input", style: "buttons" }], features_position: "bottom", grid_options: { columns: 6, rows: 2 } });
           }
-          if (z.stato) carte.push({ type: "tile", entity: z.stato, name: "Cosa sta facendo", icon: "mdi:information-outline", grid_options: { columns: 12 } });
+          if (z.stato) carte.splice(1, 0, { type: "tile", entity: z.stato, name: "Cosa sta facendo", icon: "mdi:information-outline", state_content: ["state", "temperatura", "obiettivo"], grid_options: { columns: 12 } });
           sezRisc.push({ type: "grid", cards: carte });
         }
         const orari = ["sveglia", "letto", "doccia"].map((o) => `input_datetime.riscaldamento_${o}`).filter((id) => hass.states[id]);
