@@ -1,6 +1,6 @@
 // ============================================================
 //  MDM Smart – CERVELLO DEL RISCALDAMENTO (gira ogni minuto)
-//  VERSIONE 1.6
+//  VERSIONE 1.7
 //  Non serve toccare questo blocco: le impostazioni della casa
 //  sono nel blocco "⚙️ CONFIGURAZIONE CASA".
 // ============================================================
@@ -9,13 +9,18 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
-const VERSIONE = "1.6";
+const VERSIONE = "1.7";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
 const avvisi = [];         // notifiche
 const stati = [];          // sensori di stato per la dashboard
-const mem = flow.get("memoria") || {};   // ciò che impara
+// memoria su file: sopravvive a riavvii e "Distribuisci" (se Node-RED ha l'archivio su file)
+let archivio = "file";
+let mem;
+try { mem = flow.get("memoria", "file"); } catch (e) { archivio = undefined; }
+if (mem === undefined) mem = flow.get("memoria");
+mem = mem || {};
 const t = (x) => (x === undefined || x === null || x === "" || isNaN(parseFloat(x)) ? null : parseFloat(x));
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 const nome = (id) => norm(S[id] && S[id].attributes && S[id].attributes.friendly_name || id);
@@ -126,6 +131,7 @@ let notte = dentro(letto, sveglia) || statoAllarme === "armed_night" || (telefon
 
 // ---------- zone ----------
 mem.caldaiaSpentaIl = mem.caldaiaSpentaIl || 0;
+if (!mem.avviato) { mem.avviato = ora; if (!mem.caldaiaSpentaIl) mem.caldaiaSpentaIl = ora - 30 * min; } // dopo un riavvio: pausa prudente
 mem.zone = mem.zone || {};
 let qualcunaChiede = false;
 const nuoveDecisioni = {};
@@ -192,6 +198,7 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   if (termoAuto) {
     const est = esterna !== null ? esterna : 5;
     termoMax = Math.max(38, Math.min(cfg.termo_max_assoluto, 40 + (15 - est) * 1.0 + m.offsetTermo));
+    if (m.massimoVisto) termoMax = Math.min(termoMax, m.massimoVisto - 1); // i termo di questa zona più di così non arrivano
     termoMin = Math.max(cfg.termo_min_assoluto, termoMax - cfg.termo_differenza);
   } else {
     termoMax = val("input_number", `${zona} termo max`, 55);
@@ -213,6 +220,13 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
       if (termoCaldi) perche = `aspetto che i termo scendano sotto ${termoMin}° (ora ${termoOk.toFixed(0)}°)`;
       else { chiede = true; perche = "sotto obiettivo"; }
     }
+    else if (chiede && haValvole && termoOk !== null && m.storiaTermo && m.storiaTermo.length >= 4
+             && ora - m.accesaDa > 25 * min && termoOk > stanza + 10
+             && termoOk - Math.min(...m.storiaTermo.map(([, v]) => v)) < 1.0) {
+      chiede = false; perche = `termo saturi a ${termoOk.toFixed(0)}° (non salgono più): basta così`;
+      m.massimoVisto = m.massimoVisto ? Math.round((0.7 * m.massimoVisto + 0.3 * termoOk) * 10) / 10 : termoOk;
+      m.ciclo = { q: ora, obiettivo, picco: stanza };
+    }
     else if (chiede && haValvole && termoOk !== null && termoOk >= termoMax) {
       chiede = false; perche = `termo arrivati a ${termoMax}°: il calore basta`;
       m.ciclo = { q: ora, obiettivo, picco: stanza };
@@ -223,6 +237,9 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
     }
     else perche = chiede ? "scaldo" : "temperatura ok";
   }
+  // storia dei termo degli ultimi 20 minuti (per capire se sono saturi)
+  if (chiede && termoOk !== null) m.storiaTermo = (m.storiaTermo || []).concat([[ora, termoOk]]).filter(([q]) => ora - q <= 20 * min);
+  else m.storiaTermo = [];
   // tempo minimo di accensione (no accendi-spegni)
   if (!chiede && m.chiede && valvolaAperta && ora - m.accesaDa < cfg.minimo_acceso_minuti * min && acceso && !finestraAperta && !estate) { chiede = true; perche += " (minimo acceso)"; m.ciclo = null; }
 
@@ -365,7 +382,9 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
     entity_id: `sensor.riscaldamento_${norm(zona).replace(/ /g, "_")}`,
     state: perche,
     attributes: {
-      friendly_name: `Riscaldamento ${zona}`, versione: VERSIONE, icon: apri ? "mdi:radiator" : "mdi:radiator-off",
+      friendly_name: `Riscaldamento ${zona}`, versione: VERSIONE,
+      caldaia_accensioni_oggi: mem.giorno ? mem.giorno.accensioni : 0, caldaia_minuti_oggi: mem.giorno ? Math.round(mem.giorno.minuti) : 0, caldaia_ieri: mem.giorno ? mem.giorno.ieri : null,
+      termo_massimo_imparato: m.massimoVisto || null, icon: apri ? "mdi:radiator" : "mdi:radiator-off",
       obiettivo: Math.round(d.obiettivo * 10) / 10, modalita: d.motivo, temperatura: d.stanza !== null ? Math.round(d.stanza * 10) / 10 : null,
       termo: d.termo, termo_max: d.haValvole ? d.termoMax : null, termo_min: d.haValvole ? d.termoMin : null, limiti_termo: d.haValvole ? (d.termoAuto ? `automatici (correzione ${m.offsetTermo >= 0 ? "+" : ""}${m.offsetTermo}°)` : "impostati a mano") : null, sonde: d.idSonde, sonde_termo: d.idTermo, scalda: apri, origine_temperatura: d.sondaClima ? "dal clima (manca la Sonda)" : "Sonda", inerzia_imparata: m.k, gradi_ora_imparati: m.velocita,
       valvole: d.valvole, clima: d.clima, in_casa: inCasa, in_arrivo: inArrivo, notte, esterna,
@@ -373,10 +392,15 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
   });
 }
 
+// contatore del giorno: accensioni e minuti di caldaia
+const oggi = new Date().toDateString();
+if (!mem.giorno || mem.giorno.data !== oggi) mem.giorno = { data: oggi, accensioni: 0, minuti: 0, ieri: mem.giorno ? { accensioni: mem.giorno.accensioni, minuti: Math.round(mem.giorno.minuti) } : null };
+if (caldaiaOra) mem.giorno.minuti += 1;
+if (caldaiaComando === "accendi") mem.giorno.accensioni += 1;
 const oraAccesa = caldaia ? (caldaiaComando === "accendi" || (caldaiaOra && !String(caldaiaComando).startsWith("spegni"))) : Object.values(nuoveDecisioni).some((d) => d.valvolaAperta);
 
-flow.set("memoria", mem);
-node.status({ fill: oraAccesa ? "red" : "green", shape: "dot", text: `v${VERSIONE} · ${caldaia ? (oraAccesa ? "🔥 caldaia ON · " : "caldaia off · ") : ""}${inCasa ? "in casa" : inArrivo ? "in arrivo" : "fuori"}${notte ? " · notte" : ""} · est ${esterna ?? "?"}° · ${Object.entries(nuoveDecisioni).map(([z, d]) => z + ":" + (d.chiede ? "ON" : "off")).join(" ")}` });
+try { if (archivio) flow.set("memoria", mem, archivio); else flow.set("memoria", mem); } catch (e) { flow.set("memoria", mem); }
+node.status({ fill: oraAccesa ? "red" : "green", shape: "dot", text: `v${VERSIONE} · oggi ${mem.giorno ? mem.giorno.accensioni : 0} accensioni / ${mem.giorno ? Math.round(mem.giorno.minuti) : 0} min · ${caldaia ? (oraAccesa ? "🔥 caldaia ON · " : "caldaia off · ") : ""}${inCasa ? "in casa" : inArrivo ? "in arrivo" : "fuori"}${notte ? " · notte" : ""} · est ${esterna ?? "?"}° · ${Object.entries(nuoveDecisioni).map(([z, d]) => z + ":" + (d.chiede ? "ON" : "off")).join(" ")}` });
 
 return [
   fuori.map((c) => ({ payload: c })),
