@@ -222,7 +222,7 @@ async def _configura(hass: HomeAssistant, store: Store) -> None:
                 else:
                     parti = False
 
-            await sup.post(f"/addons/{slug}/options", {"options": opzioni, "boot": "auto" if parti else "manual", "watchdog": True, "auto_update": True})
+            await sup.post(f"/addons/{slug}/options", {"options": opzioni, "boot": "auto" if parti else "manual", "watchdog": True, "auto_update": False})
             if parti and info.get("state") != "started":
                 await sup.post(f"/addons/{slug}/start", timeout=600)
             esiti.append(f"✓ {nome}")
@@ -363,29 +363,84 @@ async def _pagina_casa(hass: HomeAssistant) -> None:
 
 
 async def _aggiorna_di_notte(hass: HomeAssistant) -> None:
-    """Di notte installa da solo gli aggiornamenti MDM (prima le app, poi il motore, poi il sistema)."""
+    """Aggiornamenti PRUDENTI: si installa solo una versione uscita da almeno N giorni.
+
+    Le versioni nuove a volte hanno errori che vengono corretti nei giorni dopo.
+    Ogni versione vista viene messa "in quarantena": si installa solo quando
+    è disponibile da almeno `attesa_aggiornamenti_giorni` (casa.yaml, predefinito 10).
+    Prima di aggiornare il motore viene fatto un backup; se il motore nuovo non parte,
+    il sistema torna da solo alla versione di prima.
+    """
     if "SUPERVISOR_TOKEN" not in os.environ:
         return
+    import time
+
+    casa = hass.states.get("sensor.mdm_casa")
+    attesa = 10
+    try:
+        if casa and casa.attributes.get("attesa_aggiornamenti_giorni") is not None:
+            attesa = max(0, int(casa.attributes["attesa_aggiornamenti_giorni"]))
+    except (TypeError, ValueError):
+        pass
+    soglia = attesa * 86400
+    ora = time.time()
+
+    archivio: Store = Store(hass, 1, "mdm_versioni_viste")
+    viste: dict = await archivio.async_load() or {}
+
+    def vista(parte: str, versione: str | None) -> float:
+        if not versione:
+            return ora
+        viste.setdefault(parte, {})
+        viste[parte].setdefault(versione, ora)
+        return viste[parte][versione]
+
+    def matura(parte: str, versione: str | None) -> bool:
+        return bool(versione) and ora - vista(parte, versione) >= soglia
+
+    def migliore(parte: str, attuale: str | None) -> str | None:
+        """La versione più nuova (diversa da quella installata) già in prova da abbastanza giorni."""
+        from awesomeversion import AwesomeVersion
+
+        pronte = [v for v, q in (viste.get(parte) or {}).items() if ora - q >= soglia and v != attuale]
+        try:
+            pronte = [v for v in pronte if not attuale or AwesomeVersion(v) > AwesomeVersion(attuale)]
+            return max(pronte, key=AwesomeVersion) if pronte else None
+        except Exception:  # noqa: BLE001
+            return None
+
     sup = Supervisor(hass)
     try:
+        # App: si aggiornano solo all'ultima versione, quindi aspetto che sia "matura"
         for app in (await sup.get("/addons")).get("addons", []):
             if app.get("update_available"):
+                if not matura(f"app:{app['slug']}", app.get("version_latest")):
+                    continue
                 try:
-                    await sup.post(f"/addons/{app['slug']}/options", {"auto_update": True})
-                    await sup.post(f"/store/addons/{app['slug']}/update", {"backup": False}, timeout=1800)
+                    await sup.post(f"/addons/{app['slug']}/options", {"auto_update": False})
+                    await sup.post(f"/store/addons/{app['slug']}/update", {"backup": True}, timeout=1800)
                 except Exception as err:  # noqa: BLE001
                     _LOGGER.warning("Aggiornamento app %s: %s", app.get("slug"), err)
+        # Sistema operativo
         sistema = await sup.get("/os/info")
-        if sistema.get("update_available"):
-            _LOGGER.info("Aggiorno MDM Smart OS a %s", sistema.get("version_latest"))
-            await sup.post("/os/update", {}, timeout=3600)  # riavvia da solo
+        vista("os", sistema.get("version_latest"))
+        scelta = migliore("os", sistema.get("version"))
+        if scelta:
+            _LOGGER.info("Aggiorno MDM Smart OS a %s (provata da %s giorni)", scelta, attesa)
+            await archivio.async_save(viste)
+            await sup.post("/os/update", {"version": scelta}, timeout=3600)  # riavvia da solo
             return
+        # Motore
         motore = await sup.get("/core/info")
-        if motore.get("update_available") or (motore.get("version_latest") and motore.get("version") != motore.get("version_latest")):
-            _LOGGER.info("Aggiorno MDM Smart a %s", motore.get("version_latest"))
-            await sup.post("/core/update", {"backup": True}, timeout=3600)
+        vista("core", motore.get("version_latest"))
+        scelta = migliore("core", motore.get("version"))
+        if scelta:
+            _LOGGER.info("Aggiorno MDM Smart a %s (provata da %s giorni)", scelta, attesa)
+            await archivio.async_save(viste)
+            await sup.post("/core/update", {"version": scelta, "backup": True}, timeout=3600)
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("Aggiornamento notturno MDM: %s", err)
+    await archivio.async_save(viste)
 
 
 async def _pulisci_http(hass: HomeAssistant) -> None:

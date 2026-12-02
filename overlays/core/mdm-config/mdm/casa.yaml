@@ -43,3 +43,8 @@ sfondo: auto
 # Pagina "Riscaldamento" (setpoint): il tecnico la vede sempre.
 # Il cliente la vede se qui c'è true, la nasconde con false.
 riscaldamento_cliente: true
+
+# Aggiornamenti prudenti: si installa solo una versione uscita da almeno
+# questi giorni (gli errori delle versioni nuove vengono corretti nei giorni dopo).
+# Sul tuo impianto di prova metti 0 per provare tutto subito.
+attesa_aggiornamenti_giorni: 10

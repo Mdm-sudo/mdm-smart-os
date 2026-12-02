@@ -12,7 +12,7 @@ from homeassistant.helpers.event import async_track_time_interval
 _LOGGER = logging.getLogger(__name__)
 FILE = "mdm/casa.yaml"
 MODELLO = "/usr/share/mdm/config/mdm/casa.yaml"
-CHIAVI = ("sottotitolo", "consumo", "comandi", "nascondi", "stanze", "compleanni", "sfondo", "riscaldamento_cliente")
+CHIAVI = ("sottotitolo", "consumo", "comandi", "nascondi", "stanze", "compleanni", "sfondo", "riscaldamento_cliente", "attesa_aggiornamenti_giorni")
 
 
 async def avvia(hass: HomeAssistant) -> None:
