@@ -48,3 +48,8 @@ riscaldamento_cliente: true
 # questi giorni (gli errori delle versioni nuove vengono corretti nei giorni dopo).
 # Sul tuo impianto di prova metti 0 per provare tutto subito.
 attesa_aggiornamenti_giorni: 10
+
+# AI tecnico (gira sulla RAM del NUC, niente cloud). false per spegnerla.
+ai: true
+# Modello: qwen2.5:3b (consigliato, ~2 GB) oppure qwen2.5:1.5b (più veloce, meno bravo)
+ai_modello: qwen2.5:3b

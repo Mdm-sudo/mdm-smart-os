@@ -90,6 +90,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     from . import aggiornamento
     aggiornamento.avvia(hass)
 
+    # AI tecnico: intelligenza artificiale locale sulla RAM del NUC
+    from . import ai
+    await ai.avvia(hass)
+
     # Grafica MDM caricata sempre, anche nelle case installate prima
     from homeassistant.components.frontend import add_extra_js_url
     for url in MODULI:
