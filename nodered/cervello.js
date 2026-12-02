@@ -1,6 +1,6 @@
 // ============================================================
 //  MDM Smart – CERVELLO DEL RISCALDAMENTO (gira ogni minuto)
-//  VERSIONE 1.9
+//  VERSIONE 1.10
 //  Non serve toccare questo blocco: le impostazioni della casa
 //  sono nel blocco "⚙️ CONFIGURAZIONE CASA".
 // ============================================================
@@ -9,7 +9,7 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
-const VERSIONE = "1.9";
+const VERSIONE = "1.10";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
@@ -291,7 +291,8 @@ const dopoSpegnimento = (cfg.valvola_chiude_dopo_minuti ?? 3) * min;
 for (const d of Object.values(nuoveDecisioni)) {
   d.apri = d.chiede;
   d.perche2 = d.perche;
-  if (d.apri && !d.valvolaAperta && pausa) {
+  // la pausa caldaia riguarda solo le zone con valvole (la caldaia); le zone solo-clima no
+  if (d.apri && d.valvole.length && !d.valvolaAperta && pausa) {
     d.apri = false;
     d.perche2 = `pausa caldaia (${Math.ceil((cfg.pausa_caldaia_minuti * min - (ora - mem.caldaiaSpentaIl)) / min)} min)`;
   }
