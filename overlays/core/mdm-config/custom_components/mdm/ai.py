@@ -18,6 +18,8 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from . import nodered_ai
+
 _LOGGER = logging.getLogger(__name__)
 MODELLO = "qwen2.5:3b"
 DOMINI = ("light", "switch", "climate", "cover", "sensor", "binary_sensor", "alarm_control_panel", "valve",
@@ -326,7 +328,7 @@ class Lavori:
         import uuid
 
         lavoro = {"id": uuid.uuid4().hex[:10], "domanda": domanda, "storia": storia[-8:], "stato": "in coda",
-                  "passi": [], "risposta": "", "yaml": None, "config": None, "controlli": [], "creato": time.time()}
+                  "passi": [], "risposta": "", "yaml": None, "config": None, "nodered": None, "controlli": [], "creato": time.time()}
         self.elenco.append(lavoro)
         self.hass.async_create_background_task(self.esegui(lavoro), f"mdm_ai_{lavoro['id']}")
         return lavoro
@@ -343,6 +345,10 @@ class Lavori:
                     if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str):
                         base.append({"role": m["role"], "content": m["content"][:3000]})
                 base.append({"role": "user", "content": l["domanda"]})
+                if nodered_ai.chiede_nodered(l["domanda"]):
+                    base[0]["content"] += "\n\n" + nodered_ai.REGOLE_NR
+                    await self.esegui_nodered(l, base, passo)
+                    return
                 passo("penso alla risposta")
                 risposta = await self.chiedi(base)
                 testo_yaml = _estrai_yaml(risposta)
@@ -384,7 +390,52 @@ class Lavori:
                 passo("finito")
             except Exception as err:  # noqa: BLE001
                 l["stato"], l["risposta"] = "errore", f"Errore: {err}"
-            await self.salva()
+            finally:
+                await self.salva()
+
+    async def esegui_nodered(self, l: dict, base: list[dict], passo) -> None:
+        """Logica per Node-RED: il modello scrive il codice, io costruisco e controllo il flusso."""
+        passo("penso alla logica per Node-RED")
+        risposta = await self.chiedi(base)
+        codice = nodered_ai.estrai_js(risposta)
+        if not codice:
+            l["risposta"], l["stato"] = risposta, "fatto"
+            passo("finito (nessun codice da controllare)")
+            return
+        giri_controllo = 0
+        errori: list[str] = []
+        for giro in range(1, 9):
+            passo(f"controllo del codice n.{giro}")
+            errori = nodered_ai.verifica(self.hass, codice)
+            if errori:
+                passo("trovati errori: " + "; ".join(errori)[:300])
+                nuova = await self.chiedi(base + [{"role": "assistant", "content": f"```javascript\n{codice}\n```"},
+                                                {"role": "user", "content": nodered_ai.CORREGGI_NR.format(errori="\n".join("- " + e for e in errori))}])
+                codice = nodered_ai.estrai_js(nuova) or codice
+                continue
+            if giri_controllo >= 3:
+                break
+            giri_controllo += 1
+            passo("rileggo la logica rispetto alla richiesta")
+            verdetto = await self.chiedi(base + [{"role": "user", "content": nodered_ai.CONTROLLO_NR.format(domanda=l["domanda"], codice=codice)}])
+            corretto = nodered_ai.estrai_js(verdetto)
+            if not corretto or verdetto.strip().upper().startswith("OK"):
+                break
+            passo("migliorata: " + verdetto.split("\n")[0][:200])
+            codice = corretto
+        errori = nodered_ai.verifica(self.hass, codice)
+        spiegazione = risposta.split("```")[0].strip()
+        l["risposta"] = (spiegazione + "\n\n" if spiegazione else "") + f"```javascript\n{codice}\n```"
+        if errori:
+            l["controlli"] = ["⚠️ errori rimasti: " + "; ".join(errori)]
+        else:
+            nodi = nodered_ai.flusso(l["id"], l["domanda"], nodered_ai.titolo(l["domanda"]), codice)
+            l["nodered"] = nodered_ai.json_flusso(nodi)
+            l["controlli"] = ["sintassi JavaScript valida", "tutti i dispositivi esistono", "tutte le azioni esistono",
+                              "non tocca caldaia e valvole del riscaldamento", "logica riletta rispetto alla richiesta",
+                              "flusso Node-RED costruito dal sistema (nasce spento)"]
+        l["stato"] = "fatto"
+        passo("finito")
 
 
 class VistaAI(HomeAssistantView):
@@ -430,7 +481,7 @@ async def avvia(hass: HomeAssistant) -> None:
             frontend_url_path="ai-tecnico",
             sidebar_title="AI tecnico",
             sidebar_icon="mdi:robot-outline",
-            module_url="/local/mdm/mdm-ai.js?v=2",
+            module_url="/local/mdm/mdm-ai.js?v=3",
             require_admin=True,
             config={},
         )

@@ -27,6 +27,7 @@
           .tu{align-self:flex-end;background:var(--primary-color);color:#fff;border-bottom-right-radius:4px}
           .ai{align-self:flex-start;background:var(--card-background-color);border:1px solid var(--divider-color,#2c2350);border-bottom-left-radius:4px}
           .passi{font-size:12px;color:var(--secondary-text-color);margin-top:6px}
+          .aiuto{font-size:13px;color:var(--secondary-text-color);margin-top:8px}
           .controlli{font-size:13px;margin-top:8px;color:#22c55e}
           .codice{position:relative;margin:6px 0}
           pre{background:#0b0716;color:#e7e3ff;padding:12px;border-radius:10px;overflow:auto;font-size:13px;margin:0}
@@ -46,6 +47,7 @@
           <header><img src="/static/icons/favicon-512x512.png" alt=""><div><h1>AI tecnico</h1><div class="stato">controllo...</div></div></header>
           <div class="esempi">
             <button>Crea un'automazione: luci esterne accese al tramonto e spente a mezzanotte</button>
+            <button>Node-RED: avvisami se la porta d'ingresso resta aperta più di 5 minuti</button>
             <button>Quali dispositivi hanno la batteria bassa?</button>
             <button>Quali dispositivi non sono disponibili?</button>
           </div>
@@ -95,7 +97,8 @@
         const corpo = lavora
           ? `<p>⏳ Sto lavorando… puoi anche chiudere la pagina, trovi qui il risultato.</p>${passi}`
           : `${formatta(l.risposta)}${l.controlli?.length ? `<div class="controlli">${l.controlli.map((c) => (c.startsWith("⚠️") ? sx(c) : "✔ " + sx(c))).join("<br>")}</div>` : ""}
-             <div class="azioni">${l.config ? `<button data-crea="${l.id}">Crea automazione (spenta)</button>` : ""}<button class="leggi" data-leggi="${l.id}">🔊 Leggi</button></div>${passi}`;
+             ${l.nodered ? `<p class="aiuto">In Node-RED: menu ☰ → <b>Importa</b> → incolla → Importa → <b>Distribuisci</b>. La scheda nasce <b>spenta</b>: controllala, poi doppio clic sulla scheda → Abilitato → Distribuisci.</p>` : ""}
+             <div class="azioni">${l.config ? `<button data-crea="${l.id}">Crea automazione (spenta)</button>` : ""}${l.nodered ? `<button data-flusso="${l.id}">Copia flusso per Node-RED</button><button class="leggi" data-apri="1">Apri Node-RED</button>` : ""}<button class="leggi" data-leggi="${l.id}">🔊 Leggi</button></div>${passi}`;
         return `<div class="msg tu"><p>${sx(l.domanda)}</p></div><div class="msg ai">${corpo}</div>`;
       }).join("");
       if (giu) this.$chat.scrollTop = this.$chat.scrollHeight;
@@ -106,6 +109,13 @@
       if (t.classList.contains("copia")) {
         navigator.clipboard?.writeText(t.nextElementSibling.textContent);
         t.textContent = "Copiato"; setTimeout(() => (t.textContent = "Copia"), 1500);
+      } else if (t.dataset.flusso) {
+        const l = this.lavori.find((x) => x.id === t.dataset.flusso);
+        if (!l?.nodered) return;
+        try { await navigator.clipboard.writeText(l.nodered); t.textContent = "✔ Copiato: ora incollalo in Node-RED → Importa"; }
+        catch (err) { window.prompt("Copia questo testo e incollalo in Node-RED → Importa", l.nodered); }
+      } else if (t.dataset.apri) {
+        window.open("/hassio/ingress/a0d7b954_nodered", "_blank");
       } else if (t.dataset.crea) {
         const l = this.lavori.find((x) => x.id === t.dataset.crea);
         if (!l?.config) return;
