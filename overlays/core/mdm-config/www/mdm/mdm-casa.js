@@ -123,7 +123,7 @@
     const parti = [];
     if (a.temperatura != null) parti.push(`${a.temperatura}°C`);
     if (a.obiettivo != null) parti.push(`obiettivo ${a.obiettivo}°C (${a.modalita || ""})`);
-    parti.push(a.scalda ? "🔥 scalda" : hass.states[id].state);
+    parti.push(a.scalda ? "🔥 scalda" : "⏸ " + hass.states[id].state);
     return parti.join(" · ");
   }
 
@@ -145,8 +145,8 @@
 
     for (const z of risc) {
       const a = (z.stato && hass.states[z.stato]?.attributes) || {};
-      const carte = [{ type: "custom:mdm-titolo", titolo: `Zona ${z.nome}`, sottotitolo: z.stato ? statoZona(hass, z.stato) : "" }];
-      if (z.stato) carte.push({ type: "tile", entity: z.stato, name: "Cosa sta facendo", icon: "mdi:information-outline", state_content: ["state", "temperatura", "obiettivo"], grid_options: { columns: 12 } });
+      const carte = [{ type: "custom:mdm-titolo", titolo: `Zona ${z.nome}`, zona: z.stato }];
+      if (z.stato) carte.push({ type: "tile", entity: z.stato, name: "Cosa sta facendo", icon: "mdi:information-outline", state_content: ["state", "modalita", "obiettivo"], grid_options: { columns: 12 } });
       // temperature istantanee
       for (const id of a.sonde || []) carte.push(...tile(id, { icon: "mdi:home-thermometer-outline", grid_options: { columns: 6 } }));
       for (const id of a.sonde_termo || []) carte.push(...tile(id, { icon: "mdi:radiator", color: "deep-orange", grid_options: { columns: 6 } }));
@@ -405,7 +405,13 @@
   }
 
   class MdmTitolo extends Carta {
+    _aggiorna() {
+      if (!this._c?.zona || !this._h || !this.shadowRoot) return;
+      const p = this.shadowRoot.querySelector("p");
+      if (p) p.textContent = statoZona(this._h, this._c.zona);
+    }
     _disegna() {
+      if (this._c.zona && !this._c.sottotitolo) this._c = { ...this._c, sottotitolo: " " };
       if (!this.shadowRoot) this.attachShadow({ mode: "open" });
       this.shadowRoot.innerHTML = `
         <style>${BASE}
@@ -414,6 +420,7 @@
           p{margin:8px 0 0;font-size:16px;color:var(--secondary-text-color)}
         </style>
         <div class="t"><h2>${sx(this._c.titolo)}</h2>${this._c.sottotitolo ? `<p>${sx(this._c.sottotitolo)}</p>` : ""}</div>`;
+      this._aggiorna();
     }
   }
 
