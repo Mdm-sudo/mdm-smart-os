@@ -33,6 +33,41 @@ Regole dei nomi in tutte le case:
 Quando ti chiedono un'automazione scrivi YAML valido per automations.yaml (alias, triggers, conditions, actions)
 usando SOLO gli entity_id dell'elenco qui sotto. Se manca un dispositivo dillo.
 Non dire mai di aver eseguito qualcosa: tu prepari, il tecnico controlla e incolla.
+
+FORMATO OBBLIGATORIO dell'automazione (una sola, SENZA "automation:" in cima, SENZA "- " davanti ad alias,
+chiavi al plurale "triggers", "conditions", "actions", ognuna UNA sola volta):
+```yaml
+alias: Luci esterne al tramonto
+description: Accende al tramonto e spegne a mezzanotte
+triggers:
+  - trigger: sun
+    event: sunset
+    id: tramonto
+  - trigger: time
+    at: "00:00:00"
+    id: mezzanotte
+conditions: []
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: tramonto
+        sequence:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.luci_esterne
+      - conditions:
+          - condition: trigger
+            id: mezzanotte
+        sequence:
+          - action: switch.turn_off
+            target:
+              entity_id: switch.luci_esterne
+mode: single
+```
+Regole: le azioni si scrivono "action: dominio.servizio" e il dispositivo va in "target: entity_id:".
+Per l'allarme: alarm_control_panel.alarm_arm_home / alarm_arm_away / alarm_arm_night / alarm_disarm.
+Per gli orari: trigger "time" con "at"; condizione "time" con "after"/"before" nella STESSA condizione.
 Impianti con caldaia e valvole senza ricircolo: la caldaia non deve mai restare accesa con tutte le valvole chiuse."""
 
 
@@ -189,12 +224,35 @@ async def _verifica(hass: HomeAssistant, testo_yaml: str) -> tuple[list[str], di
     import yaml as pyyaml
 
     errori: list[str] = []
+
+    class SenzaDoppioni(pyyaml.SafeLoader):
+        pass
+
+    def _mappa(loader, nodo, deep=False):
+        visti = set()
+        for k, _ in nodo.value:
+            chiave = loader.construct_object(k, deep=deep)
+            if chiave in visti:
+                raise pyyaml.YAMLError(f"la chiave '{chiave}' è scritta due volte: metti tutto in un'unica lista '{chiave}s'" if chiave in ("trigger", "action", "condition") else f"la chiave '{chiave}' è scritta due volte")
+            visti.add(chiave)
+        return loader.construct_mapping(nodo, deep=deep)
+
+    SenzaDoppioni.add_constructor(pyyaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mappa)
     try:
-        dati = pyyaml.safe_load(testo_yaml)
+        dati = pyyaml.load(testo_yaml, Loader=SenzaDoppioni)
     except Exception as err:  # noqa: BLE001
         return [f"YAML non valido: {err}"], None
+    # normalizzo gli errori di forma più comuni dei modelli piccoli
+    if isinstance(dati, dict) and set(dati) == {"automation"}:
+        dati = dati["automation"]
     if isinstance(dati, list):
+        if len(dati) > 1:
+            errori.append("hai scritto più automazioni: scrivine UNA sola")
         dati = dati[0] if dati and isinstance(dati[0], dict) else None
+    if isinstance(dati, dict):
+        for vecchia, nuova in (("trigger", "triggers"), ("condition", "conditions"), ("action", "actions")):
+            if vecchia in dati and nuova not in dati:
+                dati[nuova] = dati.pop(vecchia)
     if not isinstance(dati, dict):
         return ["Il YAML non è un'automazione (serve un dizionario con alias, triggers, actions)"], None
 
@@ -219,7 +277,8 @@ async def _verifica(hass: HomeAssistant, testo_yaml: str) -> tuple[list[str], di
     for a in set(azioni(dati.get("actions", dati.get("action", [])))):
         d, srv = a.split(".", 1)
         if not hass.services.has_service(d, srv):
-            errori.append(f"L'azione {a} non esiste")
+            validi = ", ".join(f"{d}.{x}" for x in sorted(hass.services.async_services().get(d, {}))[:12])
+            errori.append(f"L'azione {a} non esiste" + (f" (per {d} esistono: {validi}; il dispositivo va in target: entity_id:)" if validi else ""))
 
     try:
         from homeassistant.components.automation.config import async_validate_config_item
@@ -292,6 +351,9 @@ class Lavori:
                     for giro in range(1, 9):
                         passo(f"controllo dell'automazione n.{giro}")
                         errori, dati = await _verifica(self.hass, testo_yaml)
+                        if dati:
+                            import yaml as pyyaml
+                            testo_yaml = pyyaml.safe_dump(dati, allow_unicode=True, sort_keys=False)
                         if errori:
                             passo("trovati errori: " + "; ".join(errori)[:300])
                             nuova = await self.chiedi(base + [{"role": "assistant", "content": f"```yaml\n{testo_yaml}\n```"},
@@ -310,6 +372,9 @@ class Lavori:
                         passo("migliorata: " + verdetto.split("\n")[0][:200])
                         testo_yaml = corretto
                     errori, dati = await _verifica(self.hass, testo_yaml)
+                    if dati and not errori:
+                        import yaml as pyyaml
+                        testo_yaml = pyyaml.safe_dump(dati, allow_unicode=True, sort_keys=False)
                     l["yaml"], l["config"] = testo_yaml, (dati if not errori else None)
                     l["controlli"] = (["YAML valido", "tutti i dispositivi esistono", "tutte le azioni esistono", "schema ufficiale delle automazioni OK", "logica riletta rispetto alla richiesta"]
                                       if not errori else ["⚠️ errori rimasti: " + "; ".join(errori)])
