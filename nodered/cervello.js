@@ -1,6 +1,6 @@
 // ============================================================
 //  MDM Smart – CERVELLO DEL RISCALDAMENTO (gira ogni minuto)
-//  VERSIONE 1.8
+//  VERSIONE 1.9
 //  Non serve toccare questo blocco: le impostazioni della casa
 //  sono nel blocco "⚙️ CONFIGURAZIONE CASA".
 // ============================================================
@@ -9,7 +9,7 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
-const VERSIONE = "1.8";
+const VERSIONE = "1.9";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
@@ -268,7 +268,7 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   }
   if (finestraAperta && !m.avvisoFinestra) { m.avvisoFinestra = ora; } if (!finestraAperta) m.avvisoFinestra = 0;
 
-  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta, automatico, sondaClima, termoMax, termoMin, termoAuto, haValvole, idSonde: [].concat(...z.stanze.map((x) => sondeId("Sonda", x))), idTermo: [].concat(...z.stanze.map((x) => sondeId("Termo", x))) };
+  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta, automatico, sondaClima, sensoriAperture: sensori, termoMax, termoMin, termoAuto, haValvole, idSonde: [].concat(...z.stanze.map((x) => sondeId("Sonda", x))), idTermo: [].concat(...z.stanze.map((x) => sondeId("Termo", x))) };
   if (chiede && valvole.length) qualcunaChiede = true;
 }
 
@@ -399,7 +399,9 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
     attributes: {
       friendly_name: `Riscaldamento ${zona}`, versione: VERSIONE,
       caldaia_accensioni_oggi: mem.giorno ? mem.giorno.accensioni : 0, caldaia_minuti_oggi: mem.giorno ? Math.round(mem.giorno.minuti) : 0, caldaia_ieri: mem.giorno ? mem.giorno.ieri : null,
-      termo_massimo_imparato: m.massimoVisto || null, icon: apri ? "mdi:radiator" : "mdi:radiator-off",
+      termo_massimo_imparato: m.massimoVisto || null,
+      caldaia: caldaia || null, aperture: d.sensoriAperture || [],
+      aiuto_aria: [].concat(...(z.aiuto_aria || []).map((v) => trova(v, ["switch", "fan", "humidifier", "input_boolean"]))), icon: apri ? "mdi:radiator" : "mdi:radiator-off",
       obiettivo: Math.round(d.obiettivo * 10) / 10, modalita: d.motivo, temperatura: d.stanza !== null ? Math.round(d.stanza * 10) / 10 : null,
       termo: d.termo, termo_max: d.haValvole ? d.termoMax : null, termo_min: d.haValvole ? d.termoMin : null, limiti_termo: d.haValvole ? (d.termoAuto ? `automatici (correzione ${m.offsetTermo >= 0 ? "+" : ""}${m.offsetTermo}°)` : "impostati a mano") : null, sonde: d.idSonde, sonde_termo: d.idTermo, scalda: apri, origine_temperatura: d.sondaClima ? "dal clima (manca la Sonda)" : "Sonda", inerzia_imparata: m.k, gradi_ora_imparati: m.velocita,
       valvole: d.valvole, clima: d.clima, in_casa: inCasa, in_arrivo: inArrivo, notte, esterna,

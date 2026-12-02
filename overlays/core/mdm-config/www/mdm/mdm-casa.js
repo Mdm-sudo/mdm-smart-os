@@ -127,6 +127,66 @@
     return parti.join(" · ");
   }
 
+
+  // ---------- pagina RISCALDAMENTO completa (si aggiorna da sola con le nuove versioni) ----------
+  function vistaRiscaldamento(hass, conIndietro) {
+    const risc = zoneRiscaldamento(hass);
+    const sez = [];
+    const tile = (entity, extra = {}) => (hass.states[entity] ? [{ type: "tile", entity, ...extra }] : []);
+    const prima = risc.find((z) => z.stato);
+    const a0 = (prima && hass.states[prima.stato]?.attributes) || {};
+
+    // Generale: caldaia, contatore, esterno, presenza
+    const generale = [{ type: "custom:mdm-titolo", titolo: "Riscaldamento", sottotitolo: `MDM v${a0.versione || "?"} · ${a0.in_casa ? "in casa" : a0.in_arrivo ? "in arrivo" : "fuori casa"}${a0.notte ? " · notte" : ""}${a0.esterna != null ? " · esterno " + a0.esterna + "°" : ""}` }];
+    if (a0.caldaia) generale.push(...tile(a0.caldaia, { name: "Caldaia", icon: "mdi:water-boiler", color: "deep-orange", grid_options: { columns: 6 } }));
+    if (prima) generale.push({ type: "tile", entity: prima.stato, name: "Caldaia oggi", icon: "mdi:counter", state_content: ["caldaia_accensioni_oggi", "caldaia_minuti_oggi"], grid_options: { columns: 6 } });
+    if (a0.caldaia) generale.push({ type: "history-graph", title: "Caldaia e valvole (24 ore)", hours_to_show: 24, entities: [a0.caldaia, ...risc.flatMap((z) => (hass.states[z.stato]?.attributes?.valvole || []))].filter((e) => hass.states[e]), grid_options: { columns: 12 } });
+    sez.push({ type: "grid", column_span: 3, cards: generale });
+
+    for (const z of risc) {
+      const a = (z.stato && hass.states[z.stato]?.attributes) || {};
+      const carte = [{ type: "custom:mdm-titolo", titolo: `Zona ${z.nome}`, sottotitolo: z.stato ? statoZona(hass, z.stato) : "" }];
+      if (z.stato) carte.push({ type: "tile", entity: z.stato, name: "Cosa sta facendo", icon: "mdi:information-outline", state_content: ["state", "temperatura", "obiettivo"], grid_options: { columns: 12 } });
+      // temperature istantanee
+      for (const id of a.sonde || []) carte.push(...tile(id, { icon: "mdi:home-thermometer-outline", grid_options: { columns: 6 } }));
+      for (const id of a.sonde_termo || []) carte.push(...tile(id, { icon: "mdi:radiator", color: "deep-orange", grid_options: { columns: 6 } }));
+      for (const id of a.clima || []) carte.push(...tile(id, { state_content: ["current_temperature", "hvac_action"], grid_options: { columns: 6 } }));
+      for (const id of a.valvole || []) carte.push(...tile(id, { icon: "mdi:valve", grid_options: { columns: 6 } }));
+      for (const id of a.aiuto_aria || []) carte.push(...tile(id, { icon: "mdi:fan", grid_options: { columns: 6 } }));
+      for (const id of a.aperture || []) carte.push(...tile(id, { grid_options: { columns: 6 } }));
+      // comandi
+      if (z.acceso) carte.push({ type: "tile", entity: z.acceso, name: "Riscaldamento", icon: "mdi:radiator", grid_options: { columns: 6 } });
+      if (z.auto) carte.push({ type: "tile", entity: z.auto, name: "Automatico", icon: "mdi:brain", grid_options: { columns: 6 } });
+      for (const [chiave, etichetta, icona] of [["comfort", "Comfort", "mdi:home-thermometer"], ["notte", "Notte", "mdi:weather-night"], ["fuori_casa", "Fuori casa", "mdi:home-export-outline"], ["doccia", "Doccia", "mdi:shower"]]) {
+        if (z[chiave]) carte.push({ type: "tile", entity: z[chiave], name: etichetta, icon: icona, features: [{ type: "numeric-input", style: "buttons" }], features_position: "bottom", grid_options: { columns: 6, rows: 2 } });
+      }
+      // limiti dei termosifoni
+      if (z.termo_auto) carte.push({ type: "tile", entity: z.termo_auto, name: "Limiti termo automatici", icon: "mdi:auto-fix", grid_options: { columns: 12 } });
+      const autoTermo = z.termo_auto && hass.states[z.termo_auto]?.state === "on";
+      for (const [chiave, etichetta, icona] of [["termo_max", "Termo max (ferma)", "mdi:thermometer-chevron-up"], ["termo_min", "Termo min (riparte)", "mdi:thermometer-chevron-down"]]) {
+        if (!z[chiave]) continue;
+        if (autoTermo) carte.push({ type: "tile", entity: z.stato || z[chiave], name: etichetta + " · auto", icon: icona, state_content: [chiave], grid_options: { columns: 6 } });
+        else carte.push({ type: "tile", entity: z[chiave], name: etichetta, icon: icona, features: [{ type: "numeric-input", style: "buttons" }], features_position: "bottom", grid_options: { columns: 6, rows: 2 } });
+      }
+      // grafico della zona: stanza, termo, obiettivo
+      const grafico = [...(a.sonde || []), ...(a.sonde_termo || [])].filter((e) => hass.states[e]);
+      if (grafico.length) carte.push({ type: "history-graph", title: `Temperature ${z.nome} (24 ore)`, hours_to_show: 24, entities: grafico, grid_options: { columns: 12 } });
+      sez.push({ type: "grid", cards: carte });
+    }
+    const orari = ["sveglia", "letto", "doccia"].map((o) => `input_datetime.riscaldamento_${o}`).filter((id) => hass.states[id]);
+    if (orari.length) sez.push({ type: "grid", cards: [{ type: "custom:mdm-titolo", titolo: "Orari", sottotitolo: "Sveglia, letto e doccia" }, ...orari.map((id) => ({ type: "tile", entity: id, grid_options: { columns: 4 } }))] });
+    if (!risc.length) sez.push({ type: "grid", cards: [{ type: "custom:mdm-titolo", titolo: "Nessuna zona", sottotitolo: "Configura le zone nel flusso Node-RED \"MDM Riscaldamento\" e premi Distribuisci" }] });
+    if (conIndietro) sez[0].cards.unshift(indietro());
+    return { title: "Riscaldamento", path: "riscaldamento", icon: "mdi:radiator", type: "sections", max_columns: 3, sections: sez };
+  }
+
+  // Plancia a sé "Riscaldamento": strategy: { type: custom:mdm-riscaldamento }
+  class MdmRiscaldamentoStrategy extends HTMLElement {
+    static async generate(config, hass) {
+      return { views: [{ ...vistaRiscaldamento(hass, false), background: sfondo((config && config.sfondo) || "notte") }] };
+    }
+  }
+
   const indietro = (dove = "casa") => ({ type: "custom:mdm-indietro", naviga: `/lovelace/${dove}` });
 
   // ---------- strategia della dashboard ----------
@@ -248,39 +308,8 @@
         },
       ];
 
-      // Pagina setpoint riscaldamento
-      if (vedeRisc) {
-        const sezRisc = [];
-        for (const z of risc) {
-          const carte = [{ type: "custom:mdm-titolo", titolo: `Zona ${z.nome}`, sottotitolo: z.stato ? statoZona(hass, z.stato) : "" }];
-          // temperature istantanee: stanze (Sonda), termosifoni (TERMO), clima
-          const a = (z.stato && hass.states[z.stato]?.attributes) || {};
-          for (const id of a.sonde || []) if (hass.states[id]) carte.push({ type: "tile", entity: id, icon: "mdi:home-thermometer-outline", grid_options: { columns: 6 } });
-          for (const id of a.sonde_termo || []) if (hass.states[id]) carte.push({ type: "tile", entity: id, icon: "mdi:radiator", color: "deep-orange", grid_options: { columns: 6 } });
-          for (const id of a.clima || []) if (hass.states[id]) carte.push({ type: "tile", entity: id, state_content: ["current_temperature", "hvac_action"], grid_options: { columns: 6 } });
-          if (z.acceso) carte.push({ type: "tile", entity: z.acceso, name: "Riscaldamento", icon: "mdi:radiator", grid_options: { columns: 6 } });
-          if (z.auto) carte.push({ type: "tile", entity: z.auto, name: "Automatico", icon: "mdi:brain", grid_options: { columns: 6 } });
-          for (const [chiave, etichetta, icona] of [["comfort", "Comfort", "mdi:home-thermometer"], ["notte", "Notte", "mdi:weather-night"], ["fuori_casa", "Fuori casa", "mdi:home-export-outline"], ["doccia", "Doccia", "mdi:shower"]]) {
-            if (z[chiave]) carte.push({ type: "tile", entity: z[chiave], name: etichetta, icon: icona, features: [{ type: "numeric-input", style: "buttons" }], features_position: "bottom", grid_options: { columns: 6, rows: 2 } });
-          }
-          // limiti dei termosifoni (solo zone con valvola)
-          if (z.termo_auto) carte.push({ type: "tile", entity: z.termo_auto, name: "Limiti termo automatici", icon: "mdi:auto-fix", grid_options: { columns: 12 } });
-          const autoTermo = z.termo_auto && hass.states[z.termo_auto]?.state === "on";
-          for (const [chiave, etichetta, icona] of [["termo_max", "Termo max (ferma)", "mdi:thermometer-chevron-up"], ["termo_min", "Termo min (riparte)", "mdi:thermometer-chevron-down"]]) {
-            if (!z[chiave]) continue;
-            if (autoTermo) carte.push({ type: "tile", entity: z.stato || z[chiave], name: etichetta + " · auto", icon: icona, state_content: [chiave], grid_options: { columns: 6 } });
-            else carte.push({ type: "tile", entity: z[chiave], name: etichetta, icon: icona, features: [{ type: "numeric-input", style: "buttons" }], features_position: "bottom", grid_options: { columns: 6, rows: 2 } });
-          }
-          if (z.stato) carte.splice(1, 0, { type: "tile", entity: z.stato, name: "Cosa sta facendo", icon: "mdi:information-outline", state_content: ["state", "temperatura", "obiettivo"], grid_options: { columns: 12 } });
-          sezRisc.push({ type: "grid", cards: carte });
-        }
-        const orari = ["sveglia", "letto", "doccia"].map((o) => `input_datetime.riscaldamento_${o}`).filter((id) => hass.states[id]);
-        if (orari.length) {
-          sezRisc.push({ type: "grid", cards: [{ type: "custom:mdm-titolo", titolo: "Orari", sottotitolo: "Sveglia, letto e doccia" }, ...orari.map((id) => ({ type: "tile", entity: id, grid_options: { columns: 4 } }))] });
-        }
-        sezRisc[0].cards.unshift(indietro());
-        viste.push({ title: "Riscaldamento", path: "riscaldamento", subview: true, type: "sections", max_columns: 3, background: bg, sections: sezRisc });
-      }
+      // Pagina setpoint riscaldamento (la stessa della plancia "Riscaldamento")
+      if (vedeRisc) viste.push({ ...vistaRiscaldamento(hass, true), path: "riscaldamento", subview: true, background: bg });
 
       // Analisi energia
       if (consumo) {
@@ -482,6 +511,7 @@
 
   const def = (n, c) => { if (!customElements.get(n)) customElements.define(n, c); };
   def("ll-strategy-dashboard-mdm-casa", MdmCasaStrategy);
+  def("ll-strategy-dashboard-mdm-riscaldamento", MdmRiscaldamentoStrategy);
   def("mdm-benvenuto", MdmBenvenuto);
   def("mdm-titolo", MdmTitolo);
   def("mdm-pulsante", MdmPulsante);
