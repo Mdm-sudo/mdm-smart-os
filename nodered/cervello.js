@@ -205,27 +205,70 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   if (chiede && valvole.length) qualcunaChiede = true;
 }
 
-// ---------- caldaia: ferma almeno N minuti dopo lo spegnimento ----------
+// ---------- caldaia e valvole: SICUREZZA IMPIANTO SENZA RICIRCOLO ----------
+// Regola fissa: la caldaia NON deve MAI essere accesa con tutte le valvole chiuse.
+//  - accendo la caldaia solo quando una valvola risulta GIÀ aperta (conferma del dispositivo)
+//  - spengo prima la caldaia; chiudo l'ultima valvola solo quando la caldaia risulta
+//    spenta da almeno "valvola_chiude_dopo_minuti" (lo smaltimento del calore)
+//  - controllo continuo: caldaia accesa e nessuna valvola aperta -> la spengo SUBITO e avviso
 const caldaia = cfg.caldaia ? trova(cfg.caldaia, ["switch", "input_boolean", "climate", "water_heater"])[0] : null;
 const caldaiaOn = (id) => id && ["on", "heat"].includes(S[id].state);
-const caldaiaAccesa = caldaia ? caldaiaOn(caldaia) : Object.values(nuoveDecisioni).some((d) => d.valvolaAperta);
-const pausa = !caldaiaAccesa && mem.caldaiaSpentaIl && ora - mem.caldaiaSpentaIl < cfg.pausa_caldaia_minuti * min;
+const aperta = (id) => ["on", "open", "heat", "opening"].includes(S[id].state);
+const caldaiaOra = caldaia ? caldaiaOn(caldaia) : Object.values(nuoveDecisioni).some((d) => d.valvolaAperta);
+if (mem.caldaiaEraAccesa && !caldaiaOra) mem.caldaiaSpentaIl = ora;   // spegnimento VISTO dal dispositivo
+mem.caldaiaEraAccesa = caldaiaOra;
+const pausa = !caldaiaOra && mem.caldaiaSpentaIl && ora - mem.caldaiaSpentaIl < cfg.pausa_caldaia_minuti * min;
+const dopoSpegnimento = (cfg.valvola_chiude_dopo_minuti ?? 3) * min;
+
+// 1) chi deve scaldare (con la pausa caldaia)
+for (const d of Object.values(nuoveDecisioni)) {
+  d.apri = d.chiede;
+  d.perche2 = d.perche;
+  if (d.apri && !d.valvolaAperta && pausa) {
+    d.apri = false;
+    d.perche2 = `pausa caldaia (${Math.ceil((cfg.pausa_caldaia_minuti * min - (ora - mem.caldaiaSpentaIl)) / min)} min)`;
+  }
+}
+// 2) caldaia
+const tutteLeValvole = [].concat(...Object.values(nuoveDecisioni).map((d) => d.valvole));
+const valvoleAperte = tutteLeValvole.filter(aperta);
+const serveCaldaia = Object.values(nuoveDecisioni).some((d) => d.valvole.length && d.apri && d.valvolaAperta);
+let caldaiaComando = null;
+if (caldaia) {
+  const dom = dominio(caldaia);
+  const spegni = dom === "climate" ? { action: "climate.set_hvac_mode", target: { entity_id: caldaia }, data: { hvac_mode: "off" } } : { action: `${dom}.turn_off`, target: { entity_id: caldaia } };
+  const accendi = dom === "climate" ? { action: "climate.set_hvac_mode", target: { entity_id: caldaia }, data: { hvac_mode: "heat" } } : { action: `${dom}.turn_on`, target: { entity_id: caldaia } };
+  if (caldaiaOra && !valvoleAperte.length) {
+    caldaiaComando = "spegni (nessuna valvola aperta!)";
+    fuori.unshift(spegni);
+    if (!mem.avvisoValvole || ora - mem.avvisoValvole > 30 * min) { mem.avvisoValvole = ora; avvisi.push("⚠️ Caldaia accesa con tutte le valvole chiuse: spenta subito. Controlla le valvole."); }
+  } else if (serveCaldaia && !caldaiaOra) { caldaiaComando = "accendi"; fuori.push(accendi); }
+  else if (!serveCaldaia && caldaiaOra) { caldaiaComando = "spegni"; fuori.unshift(spegni); }
+}
+// la caldaia è (o potrebbe essere) ancora calda e in moto: serve almeno una valvola aperta
+const proteggi = caldaia && (caldaiaOra || (mem.caldaiaSpentaIl && ora - mem.caldaiaSpentaIl < dopoSpegnimento));
+let restanoAperte = Object.values(nuoveDecisioni).filter((d) => d.apri).reduce((n, d) => n + d.valvole.filter(aperta).length, 0);
 
 for (const [zona, d] of Object.entries(nuoveDecisioni)) {
   const { m, z } = d;
-  let apri = d.chiede;
-  let perche = d.perche;
-  if (apri && !d.valvolaAperta && pausa) { apri = false; perche = `pausa caldaia (${Math.ceil((cfg.pausa_caldaia_minuti * min - (ora - mem.caldaiaSpentaIl)) / min)} min)`; }
+  const apri = d.apri;
+  let perche = d.perche2;
 
   // valvole
   for (const id of d.valvole) {
     const dom = dominio(id);
-    const aperta = ["on", "open", "heat", "opening"].includes(S[id].state);
-    if (apri && !aperta) {
+    const isAperta = aperta(id);
+    if (apri && !isAperta) {
       if (dom === "climate") fuori.push({ action: "climate.set_temperature", target: { entity_id: id }, data: { temperature: d.obiettivo + 1, hvac_mode: "heat" } });
       else fuori.push({ action: dom === "valve" ? "valve.open_valve" : `${dom}.turn_on`, target: { entity_id: id } });
       m.accesaDa = ora;
-    } else if (!apri && aperta) {
+    } else if (!apri && isAperta) {
+      if (proteggi && restanoAperte === 0) {
+        // ultima valvola aperta: la tengo aperta finché la caldaia non è spenta e smaltita
+        restanoAperte = 1;
+        perche += " · valvola aperta finché la caldaia si ferma";
+        continue;
+      }
       if (dom === "climate") fuori.push({ action: "climate.set_hvac_mode", target: { entity_id: id }, data: { hvac_mode: "off" } });
       else fuori.push({ action: dom === "valve" ? "valve.close_valve" : `${dom}.turn_off`, target: { entity_id: id } });
       m.spentaDa = ora;
@@ -274,7 +317,6 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
   }
 
   m.chiede = d.chiede;
-  d.apri = apri;
   stati.push({
     entity_id: `sensor.riscaldamento_${norm(zona).replace(/ /g, "_")}`,
     state: perche,
@@ -287,20 +329,7 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
   });
 }
 
-// caldaia: accesa solo se almeno una zona con valvola chiede calore (e non è in pausa)
-// la caldaia parte solo se una valvola è GIÀ aperta (conferma dal dispositivo):
-// apro la valvola, al giro dopo (1 minuto) accendo la caldaia
-const serveCaldaia = Object.values(nuoveDecisioni).some((d) => d.valvole.length && d.apri && d.valvolaAperta);
-if (caldaia) {
-  const dom = dominio(caldaia);
-  if (serveCaldaia && !caldaiaOn(caldaia)) fuori.push(dom === "climate" ? { action: "climate.set_hvac_mode", target: { entity_id: caldaia }, data: { hvac_mode: "heat" } } : { action: `${dom}.turn_on`, target: { entity_id: caldaia } });
-  // spegnendo: prima la caldaia, poi le valvole
-  if (!serveCaldaia && caldaiaOn(caldaia)) fuori.unshift(dom === "climate" ? { action: "climate.set_hvac_mode", target: { entity_id: caldaia }, data: { hvac_mode: "off" } } : { action: `${dom}.turn_off`, target: { entity_id: caldaia } });
-}
-// segno quando la caldaia si spegne (per la pausa)
-const oraAccesa = caldaia ? serveCaldaia : (Object.values(nuoveDecisioni).some((d) => d.valvolaAperta) || fuori.some((c) => /turn_on|open_valve/.test(c.action)));
-if (mem.caldaiaEraAccesa && !oraAccesa) mem.caldaiaSpentaIl = ora;
-mem.caldaiaEraAccesa = oraAccesa;
+const oraAccesa = caldaia ? (caldaiaComando === "accendi" || (caldaiaOra && !String(caldaiaComando).startsWith("spegni"))) : Object.values(nuoveDecisioni).some((d) => d.valvolaAperta);
 
 flow.set("memoria", mem);
 node.status({ fill: oraAccesa ? "red" : "green", shape: "dot", text: `${caldaia ? (oraAccesa ? "🔥 caldaia ON · " : "caldaia off · ") : ""}${inCasa ? "in casa" : inArrivo ? "in arrivo" : "fuori"}${notte ? " · notte" : ""} · est ${esterna ?? "?"}° · ${Object.entries(nuoveDecisioni).map(([z, d]) => z + ":" + (d.chiede ? "ON" : "off")).join(" ")}` });
