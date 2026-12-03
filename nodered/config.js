@@ -43,6 +43,7 @@ flow.set("config", {
 
   // ---------------- REGOLE ----------------
   pausa_caldaia_minuti: 60,     // caldaia ferma almeno 1 ora dopo lo spegnimento
+  pausa_salta_se_mancano_gradi: 1.5, // ...ma se in stanza mancano almeno 1,5° all'obiettivo riparte subito
   valvola_chiude_dopo_minuti: 1, // impianto senza ricircolo: l'ultima valvola chiude solo
                                  // quando la caldaia è spenta da almeno questi minuti
   minimo_acceso_minuti: 10,     // niente accendi-spegni

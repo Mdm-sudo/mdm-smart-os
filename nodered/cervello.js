@@ -9,7 +9,7 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
-const VERSIONE = "1.13";
+const VERSIONE = "1.14";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
@@ -96,10 +96,13 @@ const statoAllarme = allarme ? S[allarme].state : null;
 const persone = ids.filter((id) => dominio(id) === "person");
 const tracciati = persone.length ? persone : ids.filter((id) => dominio(id) === "device_tracker" && S[id].attributes.source_type === "gps");
 const qualcunoInCasa = tracciati.some((id) => S[id].state === "home");
+// allarme inserito ma un telefono dice "a casa" = state dormendo (non "fuori casa")
+const allarmeInserito = statoAllarme && String(statoAllarme).startsWith("armed");
 let inCasa;
-if (statoAllarme === "armed_away" || statoAllarme === "armed_vacation") inCasa = false;
-else if (tracciati.length) inCasa = qualcunoInCasa || statoAllarme === "disarmed" && cfg.allarme_disattivo_vuol_dire_in_casa;
-else inCasa = statoAllarme ? statoAllarme !== "armed_away" : true;
+if (tracciati.length) inCasa = qualcunoInCasa || (statoAllarme === "disarmed" && !!cfg.allarme_disattivo_vuol_dire_in_casa);
+else if (statoAllarme === "armed_away" || statoAllarme === "armed_vacation") inCasa = false;
+else inCasa = true;
+if (statoAllarme === "armed_vacation") inCasa = false;
 
 // rientro: qualcuno si avvicina a casa (GPS) entro i km impostati
 const casaZona = S["zone.home"];
@@ -127,7 +130,10 @@ if (!inCasa && casaZona && cfg.rientro_km > 0) {
 const sveglia = minutiDa(val("input_datetime", "Riscaldamento sveglia", cfg.sveglia));
 const letto = minutiDa(val("input_datetime", "Riscaldamento letto", cfg.letto));
 const telefoniInCarica = ids.filter((id) => dominio(id) === "sensor" && /battery_state$/.test(id) && ok(id)).some((id) => S[id].state === "charging");
-let notte = dentro(letto, sveglia) || statoAllarme === "armed_night" || (telefoniInCarica && minutoGiorno >= 21 * 60);
+// l'allarme inserito con qualcuno in casa vale "notte" solo dalla sera fino alla sveglia:
+// dopo l'orario della sveglia si scalda in comfort anche se l'allarme è ancora inserito (stai dormendo)
+const allarmeNotte = (statoAllarme === "armed_night" || (allarmeInserito && inCasa)) && dentro(20 * 60, sveglia);
+let notte = dentro(letto, sveglia) || allarmeNotte || (telefoniInCarica && minutoGiorno >= 21 * 60);
 
 // ---------- zone ----------
 mem.caldaiaSpentaIl = mem.caldaiaSpentaIl || 0;
@@ -308,7 +314,15 @@ for (const d of Object.values(nuoveDecisioni)) {
   d.apri = d.chiede;
   d.perche2 = d.perche;
   // la pausa caldaia riguarda solo le zone con valvole (la caldaia); le zone solo-clima no
-  if (d.apri && d.valvole.length && !d.valvolaAperta && pausa) {
+  // niente pausa se la stanza è davvero fredda (es. appena rientrato: obiettivo 19, in casa 17)
+  // o se l'obiettivo è appena salito (rientro, sveglia, fine notte) e manca almeno 1 grado
+  const sale = d.m.obiettivoPrima !== undefined && d.obiettivo > d.m.obiettivoPrima + 0.4;
+  if (sale) d.m.salitoIl = ora;
+  d.m.obiettivoPrima = d.obiettivo;
+  const manca = d.stanza !== null ? d.obiettivo - d.stanza : 0;
+  const freddo = manca >= (cfg.pausa_salta_se_mancano_gradi ?? 1.5) || (d.m.salitoIl && ora - d.m.salitoIl < 30 * min && manca >= 1);
+  if (d.apri && d.valvole.length && !d.valvolaAperta && pausa && freddo) d.perche2 = `salto la pausa: mancano ${Math.round(manca * 10) / 10}°`;
+  else if (d.apri && d.valvole.length && !d.valvolaAperta && pausa) {
     d.apri = false;
     d.perche2 = `pausa caldaia (${Math.ceil((cfg.pausa_caldaia_minuti * min - (ora - mem.caldaiaSpentaIl)) / min)} min)`;
   }

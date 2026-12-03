@@ -86,6 +86,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     from . import casa
     await casa.avvia(hass)
 
+    # I valori del riscaldamento scelti (orari, temperature) restano uguali dopo ogni riavvio
+    from . import ricorda
+    try:
+        await ricorda.avvia(hass)
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("Ricorda valori riscaldamento")
+
     # Le parti MDM si aggiornano da sole dal canale MDM (subito dopo l'accensione e di notte)
     from . import aggiornamento
     aggiornamento.avvia(hass)
