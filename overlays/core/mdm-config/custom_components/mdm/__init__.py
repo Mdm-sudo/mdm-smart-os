@@ -86,6 +86,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     from . import casa
     await casa.avvia(hass)
 
+    # Nomi e logo MDM anche sugli aggiornamenti di sistema (niente "Home Assistant Core")
+    from . import marchio
+    try:
+        await marchio.avvia(hass)
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("Marchio aggiornamenti")
+
     # I valori del riscaldamento scelti (orari, temperature) restano uguali dopo ogni riavvio
     from . import ricorda
     try:
