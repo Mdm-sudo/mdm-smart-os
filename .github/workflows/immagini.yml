@@ -115,7 +115,7 @@ jobs:
           V="$(git log -1 --format=%ct)"
           echo "$V" > overlays/core/mdm-config/.versione
           tar -C overlays/core/mdm-config -czf site/mdm-config.tar.gz \
-            .versione www/mdm custom_components/mdm custom_components/scheduler themes/mdm.yaml
+            .versione www/mdm custom_components/mdm custom_components/scheduler custom_components/localthings themes/mdm.yaml
           SHA="$(sha256sum site/mdm-config.tar.gz | cut -d' ' -f1)"
           printf '{"versione": %s, "sha256": "%s", "file": "mdm-config.tar.gz"}\n' "$V" "$SHA" > site/mdm-config.json
           cat site/mdm-config.json

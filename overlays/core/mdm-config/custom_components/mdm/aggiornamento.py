@@ -22,7 +22,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_chang
 _LOGGER = logging.getLogger(__name__)
 
 CANALE = "https://mdm-sudo.github.io/mdm-smart-os/"
-PARTI_CARTELLE = ("www/mdm", "custom_components/mdm", "custom_components/scheduler")
+PARTI_CARTELLE = ("www/mdm", "custom_components/mdm", "custom_components/scheduler", "custom_components/localthings")
 PARTI_FILE = ("themes/mdm.yaml",)
 
 

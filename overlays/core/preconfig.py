@@ -47,7 +47,7 @@ def _mdm_aggiorna(config_dir: str) -> None:
     v_impianto = _versione(os.path.join(config_dir, "mdm", ".versione"))
     if v_impianto and v_immagine and v_impianto > v_immagine:
         return
-    for parte in ("www/mdm", "custom_components/mdm", "custom_components/scheduler"):
+    for parte in ("www/mdm", "custom_components/mdm", "custom_components/scheduler", "custom_components/localthings"):
         sorgente = os.path.join(base, parte)
         if os.path.isdir(sorgente):
             shutil.copytree(sorgente, os.path.join(config_dir, parte), dirs_exist_ok=True)
