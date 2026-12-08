@@ -9,7 +9,7 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
-const VERSIONE = "1.14";
+const VERSIONE = "1.15";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
@@ -321,10 +321,18 @@ for (const d of Object.values(nuoveDecisioni)) {
   d.m.obiettivoPrima = d.obiettivo;
   const manca = d.stanza !== null ? d.obiettivo - d.stanza : 0;
   const freddo = manca >= (cfg.pausa_salta_se_mancano_gradi ?? 1.5) || (d.m.salitoIl && ora - d.m.salitoIl < 30 * min && manca >= 1);
-  if (d.apri && d.valvole.length && !d.valvolaAperta && pausa && freddo) d.perche2 = `salto la pausa: mancano ${Math.round(manca * 10) / 10}°`;
+  // ...ma riparto SOLO quando i termosifoni hanno ceduto il calore (termo sceso vicino al minimo)
+  // e comunque dopo almeno 15 minuti: se i termo sono ancora caldi riaccendere non serve a niente
+  // (prima si spegneva e riaccendeva ogni 25 minuti con 2 minuti di pausa)
+  const ferma = ora - mem.caldaiaSpentaIl;
+  const termoScarichi = d.termo !== null && d.termoMin ? d.termo <= d.termoMin + 2 : ferma >= 30 * min;
+  const saltoPausa = freddo && termoScarichi && ferma >= (cfg.pausa_minima_minuti ?? 15) * min;
+  if (d.apri && d.valvole.length && !d.valvolaAperta && pausa && saltoPausa) d.perche2 = `salto la pausa: mancano ${Math.round(manca * 10) / 10}° e i termo sono scesi a ${d.termo !== null ? d.termo + "°" : "?"}`;
   else if (d.apri && d.valvole.length && !d.valvolaAperta && pausa) {
     d.apri = false;
-    d.perche2 = `pausa caldaia (${Math.ceil((cfg.pausa_caldaia_minuti * min - (ora - mem.caldaiaSpentaIl)) / min)} min)`;
+    d.perche2 = freddo
+      ? `aspetto che i termo cedano il calore (${d.termo !== null ? d.termo + "°" : "?"} → ${d.termoMin}°), al massimo ${Math.ceil((cfg.pausa_caldaia_minuti * min - ferma) / min)} min`
+      : `pausa caldaia (${Math.ceil((cfg.pausa_caldaia_minuti * min - ferma) / min)} min)`;
   }
 }
 // 1b) APPROFITTO della caldaia: se una zona scalda, apro anche le altre zone con valvola
