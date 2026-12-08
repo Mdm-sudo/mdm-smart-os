@@ -18,7 +18,7 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from . import nodered_ai
+from . import guidata, nodered_ai
 
 _LOGGER = logging.getLogger(__name__)
 MODELLO = "qwen2.5:3b"
@@ -312,12 +312,15 @@ class Lavori:
         self.elenco = self.elenco[-30:]
         await self.store.async_save({"lavori": self.elenco})
 
-    async def chiedi(self, messaggi: list[dict]) -> str:
+    async def chiedi(self, messaggi: list[dict], formato: dict | None = None) -> str:
         sess = async_get_clientsession(self.hass)
+        corpo = {"model": _modello(self.hass), "messages": messaggi, "stream": False,
+                 "options": {"num_ctx": 8192, "temperature": 0.1, "num_predict": 1500}}
+        if formato:
+            corpo["format"] = formato  # risposta obbligata a seguire lo schema (solo valori ammessi)
         async with sess.post(
             self.motore.url + "/api/chat",
-            json={"model": _modello(self.hass), "messages": messaggi, "stream": False,
-                  "options": {"num_ctx": 8192, "temperature": 0.1, "num_predict": 1500}},
+            json=corpo,
             timeout=ClientTimeout(total=3 * 3600),
         ) as r:
             d = await r.json(content_type=None)
@@ -328,7 +331,7 @@ class Lavori:
         import uuid
 
         lavoro = {"id": uuid.uuid4().hex[:10], "domanda": domanda, "storia": storia[-8:], "stato": "in coda",
-                  "passi": [], "risposta": "", "yaml": None, "config": None, "nodered": None, "controlli": [], "creato": time.time()}
+                  "passi": [], "risposta": "", "yaml": None, "config": None, "nodered": None, "creata": None, "controlli": [], "creato": time.time()}
         self.elenco.append(lavoro)
         self.hass.async_create_background_task(self.esegui(lavoro), f"mdm_ai_{lavoro['id']}")
         return lavoro
@@ -348,6 +351,9 @@ class Lavori:
                 if nodered_ai.chiede_nodered(l["domanda"]):
                     base[0]["content"] += "\n\n" + nodered_ai.REGOLE_NR
                     await self.esegui_nodered(l, base, passo)
+                    return
+                if guidata.e_automazione(l["domanda"]):
+                    await self.esegui_guidata(l, base, passo)
                     return
                 passo("penso alla risposta")
                 risposta = await self.chiedi(base)
@@ -392,6 +398,61 @@ class Lavori:
                 l["stato"], l["risposta"] = "errore", f"Errore: {err}"
             finally:
                 await self.salva()
+
+    async def esegui_guidata(self, l: dict, base: list[dict], passo) -> None:
+        """Automazione compilata su modulo (solo dispositivi e azioni vere), controllata e creata spenta."""
+        import json
+
+        import yaml as pyyaml
+
+        schema = guidata.schema(self.hass)
+        msgs = [dict(base[0], content=base[0]["content"] + "\n\n" + guidata.REGOLE_GUIDATA)] + base[1:]
+        riscaldamento = nodered_ai._attuatori_riscaldamento(self.hass)
+        auto, errori, desc, modulo, riletture = None, ["nessuna risposta"], "", {}, 0
+        for giro in range(1, 9):
+            passo(f"compilo l'automazione (tentativo {giro})")
+            grezzo = await self.chiedi(msgs, formato=schema)
+            try:
+                modulo = json.loads(grezzo)
+            except ValueError:
+                errori = ["risposta non leggibile"]
+                continue
+            auto, errori, desc = guidata.costruisci(self.hass, modulo, riscaldamento)
+            if auto:
+                errori, _ = await _verifica(self.hass, pyyaml.safe_dump(auto, allow_unicode=True, sort_keys=False))
+            if errori:
+                passo("da correggere: " + "; ".join(errori)[:300])
+                msgs = msgs + [{"role": "assistant", "content": grezzo},
+                               {"role": "user", "content": "Errori:\n" + "\n".join("- " + e for e in errori) + "\nRicompila il modulo corretto."}]
+                auto = None
+                continue
+            passo("controllo: " + desc.replace("\n", " · ")[:300])
+            if riletture >= 2:
+                break
+            riletture += 1
+            verdetto = (await self.chiedi(base + [{"role": "user", "content": guidata.RILEGGI.format(domanda=l["domanda"], descrizione=desc)}])).strip()
+            if verdetto.upper().startswith("OK"):
+                break
+            passo("correggo: " + verdetto.split("\n")[0][:200])
+            msgs = msgs + [{"role": "assistant", "content": grezzo},
+                           {"role": "user", "content": f"Va corretto: {verdetto[:500]}\nRicompila il modulo."}]
+        testo_yaml = pyyaml.safe_dump(auto, allow_unicode=True, sort_keys=False) if auto else ""
+        if auto:
+            passo("creo l'automazione (spenta)")
+            l["creata"] = await guidata.crea_spenta(self.hass, auto)
+            l["yaml"], l["config"] = testo_yaml, None
+            l["controlli"] = ["dispositivi scelti solo fra quelli che esistono", "azioni costruite dal sistema",
+                              "schema ufficiale delle automazioni OK", "riletta rispetto alla richiesta",
+                              "creata SPENTA: accendila tu quando vuoi"]
+            l["risposta"] = (f"**{auto['alias']}**\n{modulo.get('spiegazione', '')}\n\n{desc}\n\n"
+                             f"✔ Creata e lasciata **spenta**. Accendila da Automazioni quando vuoi.\n\n```yaml\n{testo_yaml}```")
+        else:
+            l["controlli"] = ["⚠️ non sono riuscito a farla giusta: " + "; ".join(errori)]
+            l["risposta"] = "Non sono riuscito a preparare un'automazione corretta. Prova a scriverla più semplice, " \
+                            "con i nomi dei dispositivi (es. «quando Porta Ingresso resta aperta 5 minuti, avvisami sul telefono»)." \
+                            + (f"\n\nUltimo tentativo:\n{desc}" if desc else "")
+        l["stato"] = "fatto"
+        passo("finito")
 
     async def esegui_nodered(self, l: dict, base: list[dict], passo) -> None:
         """Logica per Node-RED: il modello scrive il codice, io costruisco e controllo il flusso."""
@@ -481,7 +542,7 @@ async def avvia(hass: HomeAssistant) -> None:
             frontend_url_path="ai-tecnico",
             sidebar_title="AI tecnico",
             sidebar_icon="mdi:robot-outline",
-            module_url="/local/mdm/mdm-ai.js?v=3",
+            module_url="/local/mdm/mdm-ai.js?v=4",
             require_admin=True,
             config={},
         )

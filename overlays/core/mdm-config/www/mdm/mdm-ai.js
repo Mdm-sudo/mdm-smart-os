@@ -98,7 +98,7 @@
           ? `<p>⏳ Sto lavorando… puoi anche chiudere la pagina, trovi qui il risultato.</p>${passi}`
           : `${formatta(l.risposta)}${l.controlli?.length ? `<div class="controlli">${l.controlli.map((c) => (c.startsWith("⚠️") ? sx(c) : "✔ " + sx(c))).join("<br>")}</div>` : ""}
              ${l.nodered ? `<p class="aiuto">In Node-RED: menu ☰ → <b>Importa</b> → incolla → Importa → <b>Distribuisci</b>. La scheda nasce <b>spenta</b>: controllala, poi doppio clic sulla scheda → Abilitato → Distribuisci.</p>` : ""}
-             <div class="azioni">${l.config ? `<button data-crea="${l.id}">Crea automazione (spenta)</button>` : ""}${l.nodered ? `<button data-flusso="${l.id}">Copia flusso per Node-RED</button><button class="leggi" data-apri="1">Apri Node-RED</button>` : ""}<button class="leggi" data-leggi="${l.id}">🔊 Leggi</button></div>${passi}`;
+             <div class="azioni">${l.creata ? `<button data-vai="${l.creata}">Apri l'automazione (è spenta)</button>` : ""}${l.config && !l.creata ? `<button data-crea="${l.id}">Crea automazione (spenta)</button>` : ""}${l.nodered ? `<button data-flusso="${l.id}">Copia flusso per Node-RED</button><button class="leggi" data-apri="1">Apri Node-RED</button>` : ""}<button class="leggi" data-leggi="${l.id}">🔊 Leggi</button></div>${passi}`;
         return `<div class="msg tu"><p>${sx(l.domanda)}</p></div><div class="msg ai">${corpo}</div>`;
       }).join("");
       if (giu) this.$chat.scrollTop = this.$chat.scrollHeight;
@@ -116,13 +116,22 @@
         catch (err) { window.prompt("Copia questo testo e incollalo in Node-RED → Importa", l.nodered); }
       } else if (t.dataset.apri) {
         window.open("/hassio/ingress/a0d7b954_nodered", "_blank");
+      } else if (t.dataset.vai) {
+        history.pushState(null, "", `/config/automation/edit/${t.dataset.vai}`);
+        window.dispatchEvent(new CustomEvent("location-changed"));
       } else if (t.dataset.crea) {
         const l = this.lavori.find((x) => x.id === t.dataset.crea);
         if (!l?.config) return;
         const id = "mdm_ai_" + Date.now();
         try {
           // initial_state: false -> nasce spenta, la accendi tu dopo averla controllata
-          await this._hass.callApi("POST", `config/automation/config/${id}`, { ...l.config, id, initial_state: false });
+          await this._hass.callApi("POST", `config/automation/config/${id}`, { ...l.config, id });
+          // la spengo subito (resta spenta anche dopo i riavvii, finché non la accendi tu)
+          for (let i = 0; i < 20; i++) {
+            const e = Object.values(this._hass.states).find((x) => x.entity_id.startsWith("automation.") && x.attributes.id === id);
+            if (e) { await this._hass.callService("automation", "turn_off", { entity_id: e.entity_id }); break; }
+            await new Promise((r) => setTimeout(r, 500));
+          }
           t.textContent = "✔ Creata (spenta): controllala in Automazioni e accendila";
           t.disabled = true;
         } catch (err) { t.textContent = "Errore: " + (err.message || err.body?.message || err); }
