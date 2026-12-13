@@ -292,12 +292,13 @@
       const risc = zoneRiscaldamento(hass);
       const vedeRisc = risc.length && (hass.user?.is_admin || config.riscaldamento_cliente !== false);
       if (vedeRisc) {
-        const scaldano = risc.filter((z) => z.stato && hass.states[z.stato]?.attributes?.scalda).map((z) => z.nome);
-        sezioni.push({
+        // in alto, subito sotto il benvenuto: una riga per zona (temperatura dal vivo) + pagina completa
+        sezioni.splice(1, 0, {
           type: "grid",
           cards: [
-            { type: "custom:mdm-titolo", titolo: "Riscaldamento" },
-            { type: "custom:mdm-pulsante", icona: "mdi:radiator", titolo: "Temperature e orari", sottotitolo: scaldano.length ? `Sta scaldando: ${scaldano.join(", ")}` : "Imposta i setpoint delle zone", naviga: "/lovelace/riscaldamento", colore: "#f97316", grid_options: { columns: 12 } },
+            { type: "custom:mdm-titolo", titolo: "Riscaldamento", sottotitolo: "Tocca una zona per temperature e orari" },
+            ...risc.map((z) => ({ type: "custom:mdm-pulsante", icona: "mdi:radiator", titolo: z.nome, zona: z.stato, sottotitolo: " ", naviga: "/lovelace/riscaldamento", colore: "#f97316" })),
+            { type: "custom:mdm-pulsante", icona: "mdi:thermostat", titolo: "Temperature e orari", sottotitolo: "Comfort, notte, fuori casa, sveglia", naviga: "/lovelace/riscaldamento", colore: "#f97316", grid_options: { columns: 12 } },
           ],
         });
       }
@@ -471,6 +472,15 @@
       this._aggiorna();
     }
     _aggiorna() {
+      if (this.shadowRoot && this._h && this._c?.zona) {
+        // zona del riscaldamento: temperatura attuale → obiettivo, 🔥 se sta scaldando (dal vivo)
+        const a = this._h.states[this._c.zona]?.attributes || {};
+        const el = this.shadowRoot.querySelector(".sotto");
+        if (el) el.textContent = a.temperatura != null
+          ? `${a.temperatura}° → ${a.obiettivo ?? "?"}°${a.scalda ? " · 🔥 scalda" : ""}${a.modalita ? " · " + a.modalita : ""}`
+          : "In attesa dei dati";
+        return;
+      }
       if (!this.shadowRoot || !this._h || !this._c?.entita) return;
       const st = this._h.states[this._c.entita];
       const el = this.shadowRoot.querySelector(".sotto");

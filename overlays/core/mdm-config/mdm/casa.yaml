@@ -44,6 +44,10 @@ sfondo: auto
 # Il cliente la vede se qui c'è true, la nasconde con false.
 riscaldamento_cliente: true
 
+# Avviso porte e finestre: se una porta o finestra resta aperta più di
+# questi minuti arriva un avviso sui telefoni e nell'app (0 = nessun avviso).
+avviso_aperture_minuti: 30
+
 # Aggiornamenti prudenti: si installa solo una versione uscita da almeno
 # questi giorni (gli errori delle versioni nuove vengono corretti nei giorni dopo).
 # Sul tuo impianto di prova metti 0 per provare tutto subito.

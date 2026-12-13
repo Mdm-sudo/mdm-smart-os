@@ -68,7 +68,7 @@ class Supervisor:
             return d.get("data")
 
 
-MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=8"]
+MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=9"]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -92,6 +92,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         await marchio.avvia(hass)
     except Exception:  # noqa: BLE001
         _LOGGER.exception("Marchio aggiornamenti")
+
+    # Avviso porte/finestre aperte troppo a lungo (minuti in casa.yaml)
+    from . import aperture
+    try:
+        await aperture.avvia(hass)
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("Avviso aperture")
 
     # I valori del riscaldamento scelti (orari, temperature) restano uguali dopo ogni riavvio
     from . import ricorda
