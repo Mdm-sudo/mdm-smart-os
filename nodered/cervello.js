@@ -9,7 +9,7 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
-const VERSIONE = "1.15";
+const VERSIONE = "1.16";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
@@ -431,6 +431,7 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
 
   // clima: principale (unica fonte) o solo spinta
   for (const id of d.clima) {
+    if (!ok(id)) continue; // clima non raggiungibile (es. integrazione tolta): non mando comandi a vuoto
     const stato = S[id].state;
     const ruolo = z.clima_ruolo || (d.valvole.length ? "spinta" : "principale");
     let vuoleCaldo;
