@@ -569,6 +569,28 @@
   }
   setInterval(pulsanteCasa, 800);
 
+  // App con la versione vecchia in memoria (succede sui telefoni): se sul NUC c'è una versione
+  // più nuova di questa pagina, svuoto la memoria dell'app e ricarico. Tenere uguale a versione.txt
+  const VERSIONE_PAGINA = 10;
+  async function controllaVersione() {
+    try {
+      const r = await fetch(`/local/mdm/versione.txt?t=${Date.now()}`, { cache: "no-store" });
+      if (!r.ok) return;
+      const sul_nuc = parseInt(await r.text(), 10);
+      if (!(sul_nuc > VERSIONE_PAGINA)) return;
+      let fatto = 0;
+      try { fatto = +sessionStorage.getItem("mdm-versione") || 0; } catch (e) { /* */ }
+      if (Date.now() - fatto < 600000) return;
+      try { sessionStorage.setItem("mdm-versione", String(Date.now())); } catch (e) { /* */ }
+      try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) { /* */ }
+      try { const regs = await navigator.serviceWorker?.getRegistrations?.(); for (const g of regs || []) await g.update(); } catch (e) { /* */ }
+      location.reload();
+    } catch (e) { /* senza rete: riprovo dopo */ }
+  }
+  setTimeout(controllaVersione, 5000);
+  setInterval(controllaVersione, 600000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) controllaVersione(); });
+
   const def = (n, c) => { if (!customElements.get(n)) customElements.define(n, c); };
   def("ll-strategy-dashboard-mdm-casa", MdmCasaStrategy);
   def("ll-strategy-dashboard-mdm-riscaldamento", MdmRiscaldamentoStrategy);
