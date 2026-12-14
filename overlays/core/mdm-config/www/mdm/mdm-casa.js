@@ -193,6 +193,41 @@
 
   const indietro = (dove = "casa") => ({ type: "custom:mdm-indietro", naviga: `/lovelace/${dove}` });
 
+  function vistaEnergia(hass, scelto) {
+    const ids = entitaVisibili(hass);
+    const spenta = scelto === "" || scelto === "nessuno" || scelto === false;
+    const consumo = spenta ? undefined : (scelto && hass.states[scelto] ? scelto : trovaConsumo(hass, ids));
+    const energia = ids.filter((id) => id.startsWith("sensor.") && !/^sensor\.energia_(casa|oggi|mese)$/.test(id) && hass.states[id].attributes.device_class === "energy" && hass.states[id].attributes.state_class);
+    const carte = [
+      indietro(),
+      { type: "custom:mdm-titolo", titolo: "Analisi Energia", sottotitolo: "Consumi di oggi e degli ultimi giorni" },
+      ...["sensor.energia_oggi", "sensor.costo_energia_oggi", "sensor.energia_mese", "sensor.costo_energia_mese"].filter((e) => hass.states[e]).map((e) => ({ type: "tile", entity: e, grid_options: { columns: 6 } })),
+      ...(consumo ? [{ type: "history-graph", title: "Potenza (ultime 24 ore)", hours_to_show: 24, entities: [consumo], grid_options: { columns: 12 } }] : []),
+    ];
+    if (hass.states["sensor.energia_casa"]) {
+      carte.push({ type: "statistics-graph", title: "Consumo al giorno (kWh)", chart_type: "bar", period: "day", days_to_show: 30, stat_types: ["change"], entities: ["sensor.energia_casa"], grid_options: { columns: 12 } });
+      carte.push({ type: "statistics-graph", title: "Consumo al mese (kWh)", chart_type: "bar", period: "month", days_to_show: 365, stat_types: ["change"], entities: ["sensor.energia_casa"], grid_options: { columns: 12 } });
+    }
+    if (energia.length) {
+      carte.push({ type: "statistics-graph", title: "Energia al giorno", chart_type: "bar", period: "day", days_to_show: 14, stat_types: ["change"], entities: energia.slice(0, 4), grid_options: { columns: 12 } });
+    }
+    if (carte.length === 2) carte.push({ type: "custom:mdm-titolo", titolo: "Nessun dato", sottotitolo: "Il contatore dei consumi non è ancora collegato" });
+    return { title: "Analisi Energia", path: "energia", subview: true, type: "sections", max_columns: 1, sections: [{ type: "grid", cards: carte }] };
+  }
+
+  // Pagine che si costruiscono quando le apri
+  class MdmVistaRiscaldamento extends HTMLElement {
+    static async generate(config, hass) {
+      return { ...vistaRiscaldamento(hass, true), path: "riscaldamento", subview: true, background: config?.background };
+    }
+  }
+  class MdmVistaEnergia extends HTMLElement {
+    static async generate(config, hass) {
+      const casa = hass.states["sensor.mdm_casa"]?.attributes || {};
+      return { ...vistaEnergia(hass, casa.consumo ?? config?.consumo), background: config?.background };
+    }
+  }
+
   // ---------- strategia della dashboard ----------
   class MdmCasaStrategy extends HTMLElement {
     static async generate(config, hass) {
@@ -299,6 +334,8 @@
       // Riscaldamento MDM (creato dal flusso Node-RED): pagina setpoint
       const risc = zoneRiscaldamento(hass);
       const vedeRisc = risc.length && (hass.user?.is_admin || config.riscaldamento_cliente !== false);
+      const vediRiscPulsante = hass.user?.is_admin || config.riscaldamento_cliente !== false;
+      const vediEnergiaPulsante = !energiaSpenta;
       if (vedeRisc) {
         // in alto, subito sotto il benvenuto: una riga per zona (temperatura dal vivo) + pagina completa
         sezioni.splice(1, 0, {
@@ -310,6 +347,12 @@
           ],
         });
       }
+
+      // i due pulsanti ci sono SEMPRE (anche se in questo momento i dati non sono ancora arrivati)
+      const pagine = [];
+      if (vediRiscPulsante && !vedeRisc) pagine.push({ type: "custom:mdm-pulsante", icona: "mdi:radiator", titolo: "Riscaldamento", sottotitolo: "Temperature e orari", naviga: "/lovelace/riscaldamento", colore: "#f97316" });
+      if (vediEnergiaPulsante && !vediEnergia) pagine.push({ type: "custom:mdm-pulsante", icona: "mdi:flash", titolo: "Energia", sottotitolo: "Consumi e costi", naviga: "/lovelace/energia", colore: "#22c55e" });
+      if (pagine.length) sezioni.splice(1, 0, { type: "grid", cards: [{ type: "custom:mdm-titolo", titolo: "Le tue pagine" }, ...pagine] });
 
       sezioni.push({
         type: "grid",
@@ -327,27 +370,10 @@
         },
       ];
 
-      // Pagina setpoint riscaldamento (la stessa della plancia "Riscaldamento")
-      if (vedeRisc) viste.push({ ...vistaRiscaldamento(hass, true), path: "riscaldamento", subview: true, background: bg });
 
-      // Analisi energia
-      if (vediEnergia) {
-        const energia = ids.filter((id) => id.startsWith("sensor.") && !/^sensor\.energia_(casa|oggi|mese)$/.test(id) && hass.states[id].attributes.device_class === "energy" && hass.states[id].attributes.state_class);
-        const carte = [
-          indietro(),
-          { type: "custom:mdm-titolo", titolo: "Analisi Energia", sottotitolo: "Consumi di oggi e degli ultimi giorni" },
-          ...["sensor.energia_oggi", "sensor.costo_energia_oggi", "sensor.energia_mese", "sensor.costo_energia_mese"].filter((e) => hass.states[e]).map((e) => ({ type: "tile", entity: e, grid_options: { columns: 6 } })),
-          ...(consumo ? [{ type: "history-graph", title: "Potenza (ultime 24 ore)", hours_to_show: 24, entities: [consumo], grid_options: { columns: 12 } }] : []),
-        ];
-        if (hass.states["sensor.energia_casa"]) {
-          carte.push({ type: "statistics-graph", title: "Consumo al giorno (kWh)", chart_type: "bar", period: "day", days_to_show: 30, stat_types: ["change"], entities: ["sensor.energia_casa"], grid_options: { columns: 12 } });
-          carte.push({ type: "statistics-graph", title: "Consumo al mese (kWh)", chart_type: "bar", period: "month", days_to_show: 365, stat_types: ["change"], entities: ["sensor.energia_casa"], grid_options: { columns: 12 } });
-        }
-        if (energia.length) {
-          carte.push({ type: "statistics-graph", title: "Energia al giorno", chart_type: "bar", period: "day", days_to_show: 14, stat_types: ["change"], entities: energia.slice(0, 4), grid_options: { columns: 12 } });
-        }
-        viste.push({ title: "Analisi Energia", path: "energia", subview: true, type: "sections", max_columns: 1, background: bg, sections: [{ type: "grid", cards: carte }] });
-      }
+      // Pagine Riscaldamento ed Energia: si costruiscono quando le apri (dati sempre completi)
+      if (vediRiscPulsante) viste.push({ title: "Riscaldamento", path: "riscaldamento", subview: true, background: bg, strategy: { type: "custom:mdm-vista-riscaldamento", background: bg } });
+      if (vediEnergiaPulsante) viste.push({ title: "Analisi Energia", path: "energia", subview: true, background: bg, strategy: { type: "custom:mdm-vista-energia", background: bg, consumo: config.consumo } });
 
       // Una pagina per ogni stanza
       for (const a of aree) {
@@ -574,7 +600,7 @@
 
   // App con la versione vecchia in memoria (succede sui telefoni): se sul NUC c'è una versione
   // più nuova di questa pagina, svuoto la memoria dell'app e ricarico. Tenere uguale a versione.txt
-  const VERSIONE_PAGINA = 11;
+  const VERSIONE_PAGINA = 12;
   async function controllaVersione() {
     try {
       const r = await fetch(`/local/mdm/versione.txt?t=${Date.now()}`, { cache: "no-store" });
@@ -597,6 +623,8 @@
   const def = (n, c) => { if (!customElements.get(n)) customElements.define(n, c); };
   def("ll-strategy-dashboard-mdm-casa", MdmCasaStrategy);
   def("ll-strategy-dashboard-mdm-riscaldamento", MdmRiscaldamentoStrategy);
+  def("ll-strategy-view-mdm-vista-riscaldamento", MdmVistaRiscaldamento);
+  def("ll-strategy-view-mdm-vista-energia", MdmVistaEnergia);
   def("mdm-benvenuto", MdmBenvenuto);
   def("mdm-titolo", MdmTitolo);
   def("mdm-pulsante", MdmPulsante);
