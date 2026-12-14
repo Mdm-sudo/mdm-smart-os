@@ -209,7 +209,10 @@
       // Energia
       // consumo: "" o "nessuno" nel file = niente riquadro energia
       const scelto = config.consumo;
-      const consumo = scelto === "" || scelto === "nessuno" || scelto === false ? undefined : scelto || trovaConsumo(hass, ids);
+      const energiaSpenta = scelto === "" || scelto === "nessuno" || scelto === false;
+      const consumo = energiaSpenta ? undefined : (scelto && hass.states[scelto] ? scelto : trovaConsumo(hass, ids));
+      // il pulsante Energia c'è se c'è il contatore OPPURE i sensori energia MDM (sensor.energia_oggi)
+      const vediEnergia = !energiaSpenta && (consumo || hass.states["sensor.energia_oggi"] || hass.states["sensor.energia_casa"]);
       const sezioni = [
         {
           type: "grid",
@@ -223,12 +226,12 @@
         },
       ];
 
-      if (consumo) {
+      if (vediEnergia) {
         sezioni.push({
           type: "grid",
           cards: [
             { type: "custom:mdm-titolo", titolo: "Monitoraggio Energia", sottotitolo: "Gestione consumi e statistiche" },
-            { type: "custom:mdm-pulsante", icona: "mdi:flash", titolo: "Istantaneo", entita: consumo, colore: "#ef4444" },
+            ...(consumo ? [{ type: "custom:mdm-pulsante", icona: "mdi:flash", titolo: "Istantaneo", entita: consumo, colore: "#ef4444" }] : []),
             ...(hass.states["sensor.energia_oggi"] ? [{ type: "custom:mdm-pulsante", icona: "mdi:calendar-today", titolo: "Oggi", entita: "sensor.energia_oggi", colore: "#f59e0b", naviga: "/lovelace/energia" }] : []),
             ...(hass.states["sensor.costo_energia_mese"] ? [{ type: "custom:mdm-pulsante", icona: "mdi:currency-eur", titolo: "Spesa del mese", entita: "sensor.costo_energia_mese", colore: "#22c55e", naviga: "/lovelace/energia" }] : []),
             { type: "custom:mdm-pulsante", icona: "mdi:chart-box-outline", titolo: "Analisi Energia", sottotitolo: "Grafici e Storico", naviga: "/lovelace/energia", colore: "#22c55e" },
@@ -328,13 +331,13 @@
       if (vedeRisc) viste.push({ ...vistaRiscaldamento(hass, true), path: "riscaldamento", subview: true, background: bg });
 
       // Analisi energia
-      if (consumo) {
+      if (vediEnergia) {
         const energia = ids.filter((id) => id.startsWith("sensor.") && !/^sensor\.energia_(casa|oggi|mese)$/.test(id) && hass.states[id].attributes.device_class === "energy" && hass.states[id].attributes.state_class);
         const carte = [
           indietro(),
           { type: "custom:mdm-titolo", titolo: "Analisi Energia", sottotitolo: "Consumi di oggi e degli ultimi giorni" },
           ...["sensor.energia_oggi", "sensor.costo_energia_oggi", "sensor.energia_mese", "sensor.costo_energia_mese"].filter((e) => hass.states[e]).map((e) => ({ type: "tile", entity: e, grid_options: { columns: 6 } })),
-          { type: "history-graph", title: "Potenza (ultime 24 ore)", hours_to_show: 24, entities: [consumo], grid_options: { columns: 12 } },
+          ...(consumo ? [{ type: "history-graph", title: "Potenza (ultime 24 ore)", hours_to_show: 24, entities: [consumo], grid_options: { columns: 12 } }] : []),
         ];
         if (hass.states["sensor.energia_casa"]) {
           carte.push({ type: "statistics-graph", title: "Consumo al giorno (kWh)", chart_type: "bar", period: "day", days_to_show: 30, stat_types: ["change"], entities: ["sensor.energia_casa"], grid_options: { columns: 12 } });
@@ -571,7 +574,7 @@
 
   // App con la versione vecchia in memoria (succede sui telefoni): se sul NUC c'è una versione
   // più nuova di questa pagina, svuoto la memoria dell'app e ricarico. Tenere uguale a versione.txt
-  const VERSIONE_PAGINA = 10;
+  const VERSIONE_PAGINA = 11;
   async function controllaVersione() {
     try {
       const r = await fetch(`/local/mdm/versione.txt?t=${Date.now()}`, { cache: "no-store" });
