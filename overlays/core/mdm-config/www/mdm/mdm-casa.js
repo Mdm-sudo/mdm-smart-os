@@ -118,6 +118,10 @@
     }
     return zone.sort((a, b) => a.nome.localeCompare(b.nome, "it"));
   }
+  // "impronta" di cosa c'è in casa: se cambia, la pagina Casa va ricostruita
+  function firmaCasa(hass) {
+    return `${zoneRiscaldamento(hass).length}|${hass.states["sensor.energia_oggi"] ? 1 : 0}`;
+  }
   function statoZona(hass, id) {
     const a = hass.states[id]?.attributes || {};
     const parti = [];
@@ -212,6 +216,7 @@
           column_span: 3,
           cards: [{
             type: "custom:mdm-benvenuto",
+            firma: firmaCasa(hass),
             sottotitolo: config.sottotitolo || "Benvenuto nel tuo MDM Impianti smart",
             compleanno: festeggiato ? festeggiato.nome : undefined,
           }],
@@ -417,6 +422,29 @@
         ciao.textContent = nome ? `Ciao, ${nome}` : "Ciao";
       }
       sotto.textContent = this._c.sottotitolo || "";
+      this._controllaCompleta();
+    }
+    // La pagina si costruisce all'apertura: se in quel momento il sistema non aveva ancora
+    // caricato tutto (riscaldamento, energia: es. app aperta durante un riavvio) la ricostruisco da sola.
+    _controllaCompleta() {
+      if (this._c.firma === undefined || !this._h) return;
+      const ora = Date.now();
+      this._nato = this._nato || ora;
+      if (firmaCasa(this._h) === this._c.firma) { this._diverso = 0; return; }
+      this._diverso = this._diverso || ora;
+      if (ora - this._nato < 15000 || ora - this._diverso < 10000) return;
+      if (this._fatto && ora - this._fatto < 60000) return;
+      if (this._fatto) {
+        let n = 0;
+        try { n = +sessionStorage.getItem("mdm-ricarica") || 0; } catch (e) { /* */ }
+        if (ora - n > 600000) {
+          try { sessionStorage.setItem("mdm-ricarica", String(ora)); } catch (e) { /* */ }
+          location.reload();
+        }
+        return;
+      }
+      this._fatto = ora;
+      this.dispatchEvent(new CustomEvent("config-refresh", { bubbles: true, composed: true }));
     }
   }
 
