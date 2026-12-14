@@ -47,25 +47,51 @@ APP = [
 COORDINATORI = ("sonoff", "slzb", "skyconnect", "zbt", "conbee", "zigstar", "cc2652", "cc1352", "ember", "zigbee", "itead", "dresden")
 
 
+def con_supervisor() -> bool:
+    """True se giriamo sul sistema completo (NUC con Supervisor)."""
+    return bool(os.environ.get("SUPERVISOR"))
+
+
 class Supervisor:
+    """Chiamate al Supervisor passando dal canale ufficiale di Home Assistant
+    (socket interno). Il vecchio accesso con SUPERVISOR_TOKEN è deprecato e
+    smette di funzionare con la versione 2027.6: resta solo come riserva."""
+
     def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
         self._s = async_get_clientsession(hass)
         self._url = f"http://{os.environ.get('SUPERVISOR', 'supervisor')}"
         self._h = {"Authorization": f"Bearer {os.environ.get('SUPERVISOR_TOKEN', '')}"}
 
+    def _ufficiale(self):
+        try:
+            from homeassistant.components.hassio.handler import get_supervisor_passthrough_client
+
+            return get_supervisor_passthrough_client(self._hass)
+        except Exception:  # noqa: BLE001
+            return None
+
+    async def _chiama(self, metodo: str, path: str, data: dict | None, timeout: int) -> Any:
+        cliente = self._ufficiale()
+        if cliente is not None:
+            try:
+                d = await cliente.send_command(path, method=metodo, payload=(data or {}) if metodo == "post" else None,
+                                               timeout=timeout, source="mdm")
+            except Exception as err:  # noqa: BLE001
+                raise RuntimeError(f"{metodo.upper()} {path}: {err}") from err
+        else:
+            async with self._s.request(metodo, self._url + path, headers=self._h, json=(data or {}) if metodo == "post" else None,
+                                       timeout=aiohttp.ClientTimeout(total=timeout)) as r:
+                d = await r.json(content_type=None)
+        if not isinstance(d, dict) or d.get("result") != "ok":
+            raise RuntimeError(f"{metodo.upper()} {path}: {d.get('message') if isinstance(d, dict) else d}")
+        return d.get("data")
+
     async def get(self, path: str) -> Any:
-        async with self._s.get(self._url + path, headers=self._h, timeout=aiohttp.ClientTimeout(total=120)) as r:
-            d = await r.json(content_type=None)
-            if d.get("result") != "ok":
-                raise RuntimeError(f"GET {path}: {d.get('message')}")
-            return d.get("data")
+        return await self._chiama("get", path, None, 120)
 
     async def post(self, path: str, data: dict | None = None, timeout: int = 120) -> Any:
-        async with self._s.post(self._url + path, headers=self._h, json=data or {}, timeout=aiohttp.ClientTimeout(total=timeout)) as r:
-            d = await r.json(content_type=None)
-            if d.get("result") != "ok":
-                raise RuntimeError(f"POST {path}: {d.get('message')}")
-            return d.get("data")
+        return await self._chiama("post", path, data, timeout)
 
 
 MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=12"]
@@ -192,7 +218,7 @@ async def _configura(hass: HomeAssistant, store: Store) -> None:
     await _attiva_automazioni_cliente(hass)
 
     # Accesso remoto: appena il tecnico l'ha configurato parte da solo a ogni accensione
-    if "SUPERVISOR_TOKEN" in os.environ:
+    if con_supervisor():
         try:
             await _accesso_remoto_sempre_attivo(Supervisor(hass))
         except Exception as err:  # noqa: BLE001
@@ -201,7 +227,7 @@ async def _configura(hass: HomeAssistant, store: Store) -> None:
     if stato.get("fatto"):
         _avanzamento(hass, 100, "Pronto", True)
         return
-    if "SUPERVISOR_TOKEN" not in os.environ:
+    if not con_supervisor():
         _LOGGER.warning("Supervisor non disponibile: installazione app saltata")
         _avanzamento(hass, 100, "Pronto", True)
         return
@@ -405,7 +431,7 @@ async def _aggiorna_di_notte(hass: HomeAssistant) -> None:
     Prima di aggiornare il motore viene fatto un backup; se il motore nuovo non parte,
     il sistema torna da solo alla versione di prima.
     """
-    if "SUPERVISOR_TOKEN" not in os.environ:
+    if not con_supervisor():
         return
     import time
 

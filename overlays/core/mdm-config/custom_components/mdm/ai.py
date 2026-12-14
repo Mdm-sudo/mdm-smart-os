@@ -86,9 +86,10 @@ class Motore:
         self.percentuale: float | None = None
 
     async def trova(self) -> str | None:
-        if "SUPERVISOR_TOKEN" not in os.environ:
+        from . import Supervisor, con_supervisor
+
+        if not con_supervisor():
             return None
-        from . import Supervisor
 
         try:
             for app in (await Supervisor(self.hass).get("/addons")).get("addons", []):
@@ -103,9 +104,10 @@ class Motore:
 
     async def installa(self) -> None:
         """Installa e avvia l'app "AI locale MDM" se manca (anche sugli impianti già fatti)."""
-        if "SUPERVISOR_TOKEN" not in os.environ:
+        from . import Supervisor, con_supervisor
+
+        if not con_supervisor():
             return
-        from . import Supervisor
 
         sup = Supervisor(self.hass)
         repo = "https://github.com/Mdm-sudo/mdm-smart-os"
