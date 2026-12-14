@@ -119,6 +119,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     except Exception:  # noqa: BLE001
         _LOGGER.exception("Marchio aggiornamenti")
 
+    # Controllo automatico del sistema ogni mattina (riepilogo al tecnico solo se c'è qualcosa)
+    from . import controllo
+    try:
+        controllo.avvia(hass)
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("Controllo sistema")
+
     # Avviso porte/finestre aperte troppo a lungo (minuti in casa.yaml)
     from . import aperture
     try:

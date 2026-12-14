@@ -17,3 +17,7 @@ aggiungi_coordinatore_zigbee:
 riconfigura:
   name: Rifai configurazione MDM
   description: Ripete la configurazione automatica (app, tema, automazioni cliente).
+
+controlla_sistema:
+  name: Controlla il sistema
+  description: Fa subito il controllo (avvisi, integrazioni, riscaldamento, batterie) e mostra il riepilogo.
