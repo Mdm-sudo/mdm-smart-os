@@ -119,6 +119,19 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     except Exception:  # noqa: BLE001
         _LOGGER.exception("Marchio aggiornamenti")
 
+    # NUC del tecnico: riceve gli avvisi degli impianti (casa.yaml: centrale: true)
+    async def _centrale(_e=None) -> None:
+        from . import centrale
+        try:
+            await centrale.avvia(hass)
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Centrale avvisi")
+
+    if hass.state is CoreState.running:
+        hass.async_create_task(_centrale())
+    else:
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _centrale)
+
     # Controllo automatico del sistema ogni mattina (riepilogo al tecnico solo se c'è qualcosa)
     from . import controllo
     try:

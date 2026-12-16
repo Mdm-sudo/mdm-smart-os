@@ -99,20 +99,11 @@ async def invia(hass: HomeAssistant, righe: list[str], anche_se_vuoto: bool = Fa
         return
     testo = "\n".join(righe[:25]) + (f"\n… e altri {len(righe) - 25}" if len(righe) > 25 else "")
     persistent_notification.async_create(hass, testo, title=f"Controllo sistema · {casa}", notification_id="mdm_controllo")
-    # telefoni dei tecnici (utenti amministratori con l'app)
-    from homeassistant.util import slugify
+    # telefoni del tecnico e NUC del tecnico (se impostato)
+    from . import centrale
 
-    for entry in hass.config_entries.async_entries("mobile_app"):
-        uid = entry.data.get("user_id")
-        utente = await hass.auth.async_get_user(uid) if uid else None
-        if not utente or not utente.is_admin:
-            continue
-        srv = "mobile_app_" + slugify(entry.data.get("device_name", ""))
-        if hass.services.has_service("notify", srv):
-            try:
-                await hass.services.async_call("notify", srv, {"title": f"MDM · controllo {casa}", "message": testo, "data": {"tag": "mdm_controllo"}})
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.warning("Riepilogo controllo non inviato a %s: %s", srv, err)
+    await centrale.telefoni(hass, f"MDM · controllo {casa}", testo, tag="mdm_controllo")
+    await centrale.inoltra(hass, "Controllo del mattino", testo)
     # ntfy del tecnico (arriva da tutti gli impianti)
     def _argomento() -> str | None:
         try:

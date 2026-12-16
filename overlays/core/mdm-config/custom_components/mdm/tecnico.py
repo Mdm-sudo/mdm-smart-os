@@ -96,6 +96,9 @@ async def avvisa(hass: HomeAssistant, testo: str) -> None:
         except OSError:
             return None
 
+    from . import centrale
+
+    await centrale.inoltra(hass, "Accesso tecnico", testo)
     argomento = await hass.async_add_executor_job(_argomento)
     if not argomento:
         return

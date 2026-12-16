@@ -44,6 +44,15 @@ sfondo: auto
 # Il cliente la vede se qui c'è true, la nasconde con false.
 riscaldamento_cliente: true
 
+# Avvisi al NUC del tecnico (controllo del mattino, accessi col tecnico).
+# - Sul NUC del TECNICO: togli il # a "centrale: true" (e scegli il telefono).
+#   Dopo il riavvio compare una notifica con l'indirizzo da copiare.
+# centrale: true
+# centrale_telefoni:
+#   - notify.mobile_app_nome_telefono
+# - Sul NUC di ogni CLIENTE: incolla l'indirizzo ricevuto.
+# centrale_url: https://tuo-indirizzo/api/webhook/mdm_avvisi_...
+
 # Pagina SEMPLICE per persone anziane o chi vuole il minimo: scritte e pulsanti
 # grandi, solo riscaldamento, comandi rapidi e stanze. Togli il # per attivarla.
 # pagina_semplice: true
