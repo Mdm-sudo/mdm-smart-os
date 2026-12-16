@@ -362,8 +362,17 @@
         ],
       });
 
+      // Pagina SEMPLICE (casa.yaml: pagina_semplice: true), per chi vuole il minimo:
+      // scritte e pulsanti grandi, solo riscaldamento, comandi e stanze.
+      let sezioniCasa = sezioni;
+      if (config.pagina_semplice === true) {
+        const via = ["Monitoraggio Energia", "Le mie automazioni", config.titolo_schede || "In evidenza", "Le tue pagine"];
+        sezioniCasa = sezioni
+          .filter((sz) => !via.includes(sz.cards?.[0]?.titolo))
+          .map((sz) => ({ ...sz, cards: sz.cards.map((c) => (String(c.type).startsWith("custom:mdm-") ? { ...c, grande: true } : c)) }));
+      }
       const viste = [
-        { title: "Casa", path: "casa", icon: "mdi:home", type: "sections", max_columns: 3, background: bg, sections: sezioni },
+        { title: "Casa", path: "casa", icon: "mdi:home", type: "sections", max_columns: config.pagina_semplice === true ? 2 : 3, background: bg, sections: sezioniCasa },
         {
           title: "Le mie automazioni", path: "automazioni", subview: true, type: "sections", max_columns: 1, background: bg,
           sections: [{ type: "grid", cards: [indietro(), { type: "custom:mdm-titolo", titolo: "Le mie automazioni", sottotitolo: "Accendi e spegni in automatico, agli orari che vuoi" }, { type: "custom:scheduler-card", grid_options: { columns: 12 } }] }],
@@ -427,8 +436,8 @@
           .box{display:flex;align-items:center;gap:14px;padding:18px 6px 6px}
           img{width:54px;height:54px;flex:none;filter:drop-shadow(0 2px 8px rgba(139,92,246,.35))}
           .testi{flex:1;min-width:0}
-          h1{margin:0;font-size:19px;font-weight:700;color:var(--primary-text-color)}
-          p{margin:2px 0 0;font-size:14px;color:var(--secondary-text-color)}
+          h1{margin:0;font-size:${this._c.grande ? 28 : 19}px;font-weight:700;color:var(--primary-text-color)}
+          p{margin:2px 0 0;font-size:${this._c.grande ? 19 : 14}px;color:var(--secondary-text-color)}
           .festa{color:#f59e0b}
           button{border:0;background:var(--card-background-color);color:var(--secondary-text-color);width:42px;height:42px;border-radius:50%;cursor:pointer;display:none;align-items:center;justify-content:center}
           button.si{display:flex}
@@ -489,8 +498,8 @@
       this.shadowRoot.innerHTML = `
         <style>${BASE}
           div{padding:22px 6px 4px}
-          h2{margin:0;font-size:26px;font-weight:400;color:var(--primary-text-color);letter-spacing:-.2px}
-          p{margin:8px 0 0;font-size:16px;color:var(--secondary-text-color)}
+          h2{margin:0;font-size:${this._c.grande ? 34 : 26}px;font-weight:${this._c.grande ? 600 : 400};color:var(--primary-text-color);letter-spacing:-.2px}
+          p{margin:8px 0 0;font-size:${this._c.grande ? 20 : 16}px;color:var(--secondary-text-color)}
         </style>
         <div class="t"><h2>${sx(this._c.titolo)}</h2>${this._c.sottotitolo ? `<p>${sx(this._c.sottotitolo)}</p>` : ""}</div>`;
       this._aggiorna();
@@ -498,23 +507,25 @@
   }
 
   class MdmPulsante extends Carta {
-    getGridOptions() { return { columns: 6, rows: "auto" }; }
+    getGridOptions() { return { columns: this._c?.grande ? 12 : 6, rows: "auto" }; }
     _disegna() {
       if (!this.shadowRoot) this.attachShadow({ mode: "open" });
       const col = this._c.colore || "var(--primary-color)";
       const piatto = !!this._c.piatto;
+      const g = !!this._c.grande;
       this.shadowRoot.innerHTML = `
         <style>${BASE}
           ha-card{display:flex;align-items:center;gap:14px;padding:${piatto ? "18px 16px" : "14px 14px"};cursor:pointer;
-            min-height:68px;transition:transform .12s ease;
+            min-height:${g ? 96 : 68}px;transition:transform .12s ease;
             ${piatto ? "" : `background:color-mix(in srgb, ${col} 16%, var(--card-background-color));border-color:color-mix(in srgb, ${col} 35%, transparent);`}}
           ha-card:active{transform:scale(.98)}
           .ic{width:${piatto ? "auto" : "40px"};height:40px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
             ${piatto ? "" : `background:color-mix(in srgb, ${col} 22%, transparent);`}color:${col}}
-          ha-icon{--mdc-icon-size:${piatto ? "28px" : "22px"}}
+          ha-icon{--mdc-icon-size:${g ? "34px" : piatto ? "28px" : "22px"}}
+          .ic{${g ? "width:56px;height:56px;" : ""}}
           .tx{min-width:0}
-          b{display:block;font-size:16px;font-weight:600;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-          span{display:block;font-size:13px;color:var(--secondary-text-color);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          b{display:block;font-size:${g ? 22 : 16}px;font-weight:600;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          span{display:block;font-size:${g ? 18 : 13}px;color:var(--secondary-text-color);margin-top:${g ? 4 : 2}px;white-space:${g ? "normal" : "nowrap"};overflow:hidden;text-overflow:ellipsis}
         </style>
         <ha-card class="t">
           <div class="ic"><ha-icon icon="${sx(this._c.icona || "mdi:circle")}"></ha-icon></div>
@@ -600,7 +611,7 @@
 
   // App con la versione vecchia in memoria (succede sui telefoni): se sul NUC c'è una versione
   // più nuova di questa pagina, svuoto la memoria dell'app e ricarico. Tenere uguale a versione.txt
-  const VERSIONE_PAGINA = 12;
+  const VERSIONE_PAGINA = 13;
   async function controllaVersione() {
     try {
       const r = await fetch(`/local/mdm/versione.txt?t=${Date.now()}`, { cache: "no-store" });

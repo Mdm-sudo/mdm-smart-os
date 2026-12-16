@@ -44,6 +44,10 @@ sfondo: auto
 # Il cliente la vede se qui c'è true, la nasconde con false.
 riscaldamento_cliente: true
 
+# Pagina SEMPLICE per persone anziane o chi vuole il minimo: scritte e pulsanti
+# grandi, solo riscaldamento, comandi rapidi e stanze. Togli il # per attivarla.
+# pagina_semplice: true
+
 # Avviso porte e finestre: se una porta o finestra resta aperta più di
 # questi minuti arriva un avviso sui telefoni e nell'app (0 = nessun avviso).
 avviso_aperture_minuti: 30
