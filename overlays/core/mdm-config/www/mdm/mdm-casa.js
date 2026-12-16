@@ -366,10 +366,11 @@
       // scritte e pulsanti grandi, solo riscaldamento, comandi e stanze.
       let sezioniCasa = sezioni;
       if (config.pagina_semplice === true) {
-        const via = ["Monitoraggio Energia", "Le mie automazioni", config.titolo_schede || "In evidenza", "Le tue pagine"];
+        const via = ["Monitoraggio Energia", "Le mie automazioni", config.titolo_schede || "In evidenza"];
         sezioniCasa = sezioni
           .filter((sz) => !via.includes(sz.cards?.[0]?.titolo))
-          .map((sz) => ({ ...sz, cards: sz.cards.map((c) => (String(c.type).startsWith("custom:mdm-") ? { ...c, grande: true } : c)) }));
+          .map((sz) => ({ ...sz, cards: sz.cards.filter((c) => c.naviga !== "/lovelace/energia").map((c) => (String(c.type).startsWith("custom:mdm-") ? { ...c, grande: true } : c)) }))
+          .filter((sz) => sz.cards.length > 1 || sz.cards[0]?.type === "custom:mdm-benvenuto");
       }
       const viste = [
         { title: "Casa", path: "casa", icon: "mdi:home", type: "sections", max_columns: config.pagina_semplice === true ? 2 : 3, background: bg, sections: sezioniCasa },
