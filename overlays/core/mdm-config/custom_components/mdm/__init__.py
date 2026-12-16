@@ -478,16 +478,7 @@ async def _aggiorna_di_notte(hass: HomeAssistant) -> None:
 
     sup = Supervisor(hass)
     try:
-        # App: si aggiornano solo all'ultima versione, quindi aspetto che sia "matura"
-        for app in (await sup.get("/addons")).get("addons", []):
-            if app.get("update_available"):
-                if not matura(f"app:{app['slug']}", app.get("version_latest")):
-                    continue
-                try:
-                    await sup.post(f"/addons/{app['slug']}/options", {"auto_update": False})
-                    await sup.post(f"/store/addons/{app['slug']}/update", {"backup": True}, timeout=1800)
-                except Exception as err:  # noqa: BLE001
-                    _LOGGER.warning("Aggiornamento app %s: %s", app.get("slug"), err)
+        # App: motore congelato, non si aggiornano più da sole (le aggiorna il tecnico, a mano)
         # Sistema operativo
         sistema = await sup.get("/os/info")
         vista("os", sistema.get("version_latest"))

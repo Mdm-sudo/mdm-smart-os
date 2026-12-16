@@ -17,6 +17,7 @@
 - Avviso porte/finestre aperte da più di 30 minuti
 - Controllo automatico del sistema ogni mattina con riepilogo al tecnico
 - Accesso al Supervisor dal canale ufficiale (pronto per il 2027.6)
+- **Motore congelato (strada A)**: versioni decise da MDM in versioni-bloccate.json, nessuna scheda di aggiornamento, app ferme
 
 ## Da fare
 4. **Pagina "Rete Wi-Fi"** (tecnico): IP di MDM Smart e dei dispositivi, mappa di aggancio agli access point (Shelly, Tasmota, ESPHome), indipendente dal router
@@ -39,3 +40,6 @@
 - App installate da sole: Mosquitto, Node-RED, Zigbee2MQTT (coordinatore trovato da solo), Matter Hub per Alexa e Google, Cloudflared (in attesa del token)
 - Secondo coordinatore Zigbee: servizio "MDM Smart: Aggiungi coordinatore Zigbee" (seconda rete Zigbee2MQTT)
 - Nuova chiavetta ISO con le ultime modifiche di sistema (console tecnico, nomi app)
+
+## Strada B (futuro)
+Sistema senza motore Home Assistant: Linux + Mosquitto + Zigbee2MQTT (anche doppio) + Node-RED + pannello/app MDM. Da fare a fasi su un NUC di prova.

@@ -13,7 +13,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: ["branding/**", "overlays/**", "scripts/**", "nodered/**"]
+    paths: ["branding/**", "overlays/**", "scripts/**", "nodered/**", "versioni-bloccate.json"]
 
 permissions:
   contents: read
@@ -48,6 +48,12 @@ jobs:
       - name: Versioni ufficiali
         run: |
           curl -fsSL https://version.home-assistant.io/stable.json -o upstream.json
+          # Motore congelato: le versioni le decide MDM (versioni-bloccate.json), non Home Assistant
+          jq --slurpfile b versioni-bloccate.json '
+            ($b[0]) as $v
+            | (if ($v.core // "") != "" then .homeassistant |= map_values($v.core) else . end)
+            | reduce ("supervisor","cli","observer","dns","audio","multicast") as $k (.; if ($v[$k] // "") != "" then .[$k] = $v[$k] else . end)
+          ' upstream.json > bloccato.json && mv bloccato.json upstream.json
           jq '{supervisor, core: .homeassistant.default, cli, observer, dns, audio, multicast, hassos: .hassos["generic-x86-64"]}' upstream.json
 
       - name: Versione OS MDM pubblicata

@@ -29,6 +29,17 @@ def _patch_classi() -> None:
         cls.entity_picture = property(lambda self: LOGO)
 
 
+def _nascondi_aggiornamenti(hass: HomeAssistant) -> None:
+    """Motore congelato: nessuna scheda "aggiornamento" (sistema e app), per nessuno.
+    Le versioni le decide MDM dal suo canale e le installa di notte da solo."""
+    from homeassistant.helpers import entity_registry as er
+
+    reg = er.async_get(hass)
+    for ent in list(reg.entities.values()):
+        if ent.domain == "update" and ent.platform == "hassio" and ent.disabled_by is None:
+            reg.async_update_entity(ent.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+
+
 def _rinomina_dispositivi(hass: HomeAssistant) -> None:
     from homeassistant.helpers import device_registry as dr
 
@@ -44,6 +55,10 @@ async def avvia(hass: HomeAssistant) -> None:
 
     async def dopo(_event=None) -> None:
         _patch_classi()
+        try:
+            _nascondi_aggiornamenti(hass)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Schede aggiornamento: %s", err)
         try:
             _rinomina_dispositivi(hass)
         except Exception as err:  # noqa: BLE001

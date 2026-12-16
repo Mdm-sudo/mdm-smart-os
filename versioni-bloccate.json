@@ -1,0 +1,10 @@
+{
+  "_spiegazione": "Motore MDM congelato: gli impianti ricevono SOLO queste versioni. Per approvarne una nuova (dopo averla provata) cambia il numero qui e fai il commit. Vuoto = segue le versioni ufficiali (sconsigliato).",
+  "core": "2026.12.2",
+  "supervisor": "2026.12.2",
+  "cli": "2026.10.1",
+  "observer": "2026.08.0",
+  "dns": "2026.10.0",
+  "audio": "2026.10.0",
+  "multicast": "2026.10.0"
+}
