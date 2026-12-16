@@ -264,6 +264,8 @@ async def _verifica(hass: HomeAssistant, testo_yaml: str) -> tuple[list[str], di
     testo = pyyaml.safe_dump(dati, allow_unicode=True)
     for dom, ogg in set(re.findall(r"\b([a-z_]+)\.([a-z0-9_]+)\b", testo)):
         eid = f"{dom}.{ogg}"
+        if hass.services.has_service(dom, ogg):
+            continue  # è un'azione (es. switch.turn_off), non un dispositivo
         if dom in domini and hass.states.get(eid) is None:
             errori.append(f"Il dispositivo {eid} non esiste in questa casa")
 
@@ -407,8 +409,9 @@ class Lavori:
 
         import yaml as pyyaml
 
-        schema = guidata.schema(self.hass)
-        msgs = [dict(base[0], content=base[0]["content"] + "\n\n" + guidata.REGOLE_GUIDATA)] + base[1:]
+        schema = guidata.schema(self.hass, l["domanda"])
+        msgs = [dict(base[0], content=base[0]["content"] + "\n\n" + guidata.REGOLE_GUIDATA
+                     + "\n\nDispositivi più adatti a questa richiesta:\n" + guidata.suggeriti(self.hass, l["domanda"]))] + base[1:]
         riscaldamento = nodered_ai._attuatori_riscaldamento(self.hass)
         auto, errori, desc, modulo, riletture = None, ["nessuna risposta"], "", {}, 0
         for giro in range(1, 9):
@@ -420,6 +423,9 @@ class Lavori:
                 errori = ["risposta non leggibile"]
                 continue
             auto, errori, desc = guidata.costruisci(self.hass, modulo, riscaldamento)
+            errori = errori + guidata.coerente(l["domanda"], modulo)
+            if errori:
+                auto = None
             if auto:
                 errori, _ = await _verifica(self.hass, pyyaml.safe_dump(auto, allow_unicode=True, sort_keys=False))
             if errori:

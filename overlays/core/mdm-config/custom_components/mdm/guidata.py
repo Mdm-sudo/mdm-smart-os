@@ -51,13 +51,77 @@ def e_automazione(domanda: str) -> bool:
     return bool(AUTOMAZIONE.search(domanda)) and not DOMANDA.search(domanda)
 
 
-def dispositivi(hass: HomeAssistant) -> list[str]:
-    return sorted(s.entity_id for s in hass.states.async_all() if s.domain in DOMINI_DISPOSITIVI
-                  and not s.entity_id.startswith(("sensor.mdm_", "sensor.riscaldamento_")))[:400]
+def _parole(t: str) -> set[str]:
+    import unicodedata
+
+    t = unicodedata.normalize("NFKD", t.lower()).encode("ascii", "ignore").decode()
+    return {w for w in re.split(r"[^a-z0-9]+", t) if len(w) >= 3} - {
+        "crea", "creami", "una", "automazione", "quando", "che", "mi", "della", "dello", "delle", "del", "con",
+        "accendi", "accende", "spegni", "spegne", "alle", "ogni", "per", "tramonto", "alba", "minuti", "ore", "the"}
 
 
-def schema(hass: HomeAssistant) -> dict:
-    ent = dispositivi(hass) + [""]
+def _utili(hass: HomeAssistant) -> list:
+    """Dispositivi veri: niente impostazioni interne (es. 'Do not disturb') né diagnostica."""
+    from homeassistant.helpers import entity_registry as er
+
+    reg = er.async_get(hass)
+    out = []
+    for st in hass.states.async_all():
+        if st.domain not in DOMINI_DISPOSITIVI or st.entity_id.startswith(("sensor.mdm_", "sensor.riscaldamento_")):
+            continue
+        e = reg.async_get(st.entity_id)
+        if e and (e.entity_category is not None or e.hidden_by is not None):
+            continue
+        out.append(st)
+    return out
+
+
+def dispositivi(hass: HomeAssistant, domanda: str = "") -> list[str]:
+    """I dispositivi fra cui il modello può scegliere: se la richiesta nomina qualcosa,
+    solo quelli che gli somigliano (molto più facile per un modello piccolo)."""
+    tutti = _utili(hass)
+    parole = _parole(domanda)
+    punteggi = []
+    for st in tutti:
+        p = len(parole & (_parole(st.name or "") | _parole(st.entity_id.replace(".", " "))))
+        if p:
+            punteggi.append((p, st.entity_id))
+    sempre = [s.entity_id for s in tutti if s.domain in ("sun", "person", "alarm_control_panel")]
+    if len(punteggi) >= 1:
+        scelti = [e for _, e in sorted(punteggi, key=lambda x: -x[0])][:40]
+        return list(dict.fromkeys(scelti + sempre))
+    return sorted(s.entity_id for s in tutti)[:400]
+
+
+def suggeriti(hass: HomeAssistant, domanda: str) -> str:
+    righe = []
+    for eid in dispositivi(hass, domanda)[:25]:
+        st = hass.states.get(eid)
+        righe.append(f"- {st.name if st else eid} ({eid})")
+    return "\n".join(righe)
+
+
+def coerente(domanda: str, m: dict) -> list[str]:
+    """Controllo semplice: il modulo rispetta le parole chiave della richiesta?"""
+    d = domanda.lower()
+    tipi = {q.get("tipo") for q in m.get("quando") or []}
+    azioni = {f.get("azione") for f in m.get("fai") or []}
+    err = []
+    if "tramonto" in d and "tramonto" not in tipi:
+        err.append("la richiesta parla di TRAMONTO: in 'quando' usa tipo 'tramonto'")
+    if re.search(r"\balba\b", d) and "alba" not in tipi:
+        err.append("la richiesta parla di ALBA: in 'quando' usa tipo 'alba'")
+    if re.search(r"\balle\s+\d", d) and "ora" not in tipi and not any(c.get("tipo") == "fascia_oraria" for c in m.get("solo_se") or []):
+        err.append("la richiesta dice un orario: usa 'quando' tipo 'ora' con l'ora HH:MM")
+    if re.search(r"\baccend|\baccendi|\bapri", d) and not azioni & {"accendi", "apri", "imposta_luminosita", "imposta_temperatura", "attiva_scena"}:
+        err.append("la richiesta dice di ACCENDERE: in 'fai' usa l'azione 'accendi'")
+    if re.search(r"\bspegn|\bchiud", d) and not azioni & {"spegni", "chiudi"}:
+        err.append("la richiesta dice di SPEGNERE: in 'fai' usa l'azione 'spegni'")
+    return err
+
+
+def schema(hass: HomeAssistant, domanda: str = "") -> dict:
+    ent = dispositivi(hass, domanda) + [""]
     s = lambda: {"type": "string"}  # noqa: E731
     n = lambda: {"type": "number"}  # noqa: E731
     return {
