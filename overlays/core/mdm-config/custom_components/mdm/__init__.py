@@ -265,17 +265,25 @@ async def _configura(hass: HomeAssistant, store: Store) -> None:
             continue
         try:
             info = await sup.get(f"/addons/{slug}/info")
-            if not info.get("version"):
+            gia_presente = bool(info.get("version"))
+            if gia_presente and fine not in ("_nodered",):
+                # impianto già esistente (es. passato da Home Assistant a MDM): l'app è già
+                # configurata e funzionante, non tocco niente se non gli aggiornamenti automatici
+                await sup.post(f"/addons/{slug}/options", {"auto_update": False})
+                esiti.append(f"✓ {nome} (già presente, lasciata com'era)")
+                continue
+            if not gia_presente:
                 await sup.post(f"/store/addons/{slug}/install", timeout=1800)
                 info = await sup.get(f"/addons/{slug}/info")
             opzioni = dict(info.get("options") or {})
-            parti = avvia
+            parti = avvia if not gia_presente else (info.get("boot") == "auto")
 
             if fine == "_nodered":
                 opzioni.setdefault("credential_secret", secrets.token_hex(16))
                 if not opzioni.get("credential_secret"):
                     opzioni["credential_secret"] = secrets.token_hex(16)
-                opzioni["ssl"] = False
+                if not gia_presente:
+                    opzioni["ssl"] = False
                 # Flusso del riscaldamento MDM già dentro (solo se Node-RED è ancora vuoto)
                 comando = ('[ -s /config/flows.json ] || curl -fsSL --retry 5 '
                            'https://mdm-sudo.github.io/mdm-smart-os/nodered/MDM-Riscaldamento-base.json -o /config/flows.json || true')

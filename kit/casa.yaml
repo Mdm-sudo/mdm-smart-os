@@ -1,0 +1,80 @@
+# ============================================================
+#  MDM Smart – impostazioni della pagina "Casa" di questo cliente
+#  Modifica, salva e ricarica la pagina: si aggiorna da sola.
+#  Una riga che inizia con # è spenta (è solo un commento).
+# ============================================================
+
+# Frase sotto "Ciao, ..."
+sottotitolo: Benvenuto nel tuo MDM Impianti smart
+
+# Sensore dei consumi di TUTTA la casa (es. Shelly EM / 3EM sul generale).
+#   consumo: sensor.potenza_casa
+#   consumo: nessuno        <- per togliere il riquadro "Monitoraggio Energia"
+# Se lasci la riga spenta, il sistema lo mostra solo se trova un contatore generale.
+# consumo: nessuno
+
+# Comandi Rapidi: scrivi qui SOLO quelli che vuoi, nell'ordine che vuoi.
+# Se lasci la lista spenta, li sceglie il sistema.
+# comandi:
+#   - climate.sala
+#   - alarm_control_panel.casa
+#   - light.luce_cucina
+
+# Dispositivi da NON mostrare mai al cliente
+# nascondi:
+#   - humidifier.deumidificatore
+#   - switch.presa_1
+
+# Stanze da mostrare e in che ordine (nome della stanza). Spenta = tutte.
+# stanze:
+#   - Salotto
+#   - Cucina
+#   - Camera
+
+# Compleanni da festeggiare (giorno-mese scritto come "MM-GG")
+# compleanni:
+#   - nome: Marco
+#     data: "11-27"
+
+# Sfondo: auto (meteo, notte, Natale, compleanni) oppure
+# sole, nuvole, pioggia, neve, notte, natale, compleanno, nessuno
+sfondo: auto
+
+# Pagina "Riscaldamento" (setpoint): il tecnico la vede sempre.
+# Il cliente la vede se qui c'è true, la nasconde con false.
+riscaldamento_cliente: true
+
+# Pagina SEMPLICE per persone anziane o chi vuole il minimo: scritte e pulsanti
+# grandi, solo riscaldamento, comandi rapidi e stanze. Togli il # per attivarla.
+# pagina_semplice: true
+
+# Avviso porte e finestre: se una porta o finestra resta aperta più di
+# questi minuti arriva un avviso sui telefoni e nell'app (0 = nessun avviso).
+avviso_aperture_minuti: 30
+
+# Aggiornamenti prudenti: si installa solo una versione uscita da almeno
+# questi giorni (gli errori delle versioni nuove vengono corretti nei giorni dopo).
+# Sul tuo impianto di prova metti 0 per provare tutto subito.
+attesa_aggiornamenti_giorni: 10
+
+# AI tecnico (gira sulla RAM del NUC, niente cloud). false per spegnerla.
+ai: true
+# Modello: qwen2.5:3b (consigliato, ~2 GB) oppure qwen2.5:1.5b (più veloce, meno bravo)
+ai_modello: qwen2.5:3b
+
+# Prezzo della corrente in euro al kWh (tutto compreso), per il costo dei consumi
+prezzo_kwh: 0.30
+
+# Schede in più nella pagina Casa (stesso formato delle schede della plancia)
+#   schede:          le vede anche il cliente
+#   schede_tecnico:  le vedi solo tu
+# titolo_schede: In evidenza
+# schede:
+#   - type: tile
+#     entity: input_number.giorno_comfort
+#     features: [{type: numeric-input, style: buttons}]
+#   - type: tile
+#     entity: climate.salotto_condizionatore_sala
+# schede_tecnico:
+#   - type: tile
+#     entity: sensor.riscaldamento_giorno
