@@ -376,7 +376,7 @@
         { title: "Casa", path: "casa", icon: "mdi:home", type: "sections", max_columns: config.pagina_semplice === true ? 2 : 3, background: bg, sections: sezioniCasa },
         {
           title: "Le mie automazioni", path: "automazioni", subview: true, type: "sections", max_columns: 1, background: bg,
-          sections: [{ type: "grid", cards: [indietro(), { type: "custom:mdm-titolo", titolo: "Le mie automazioni", sottotitolo: "Accendi e spegni in automatico, agli orari che vuoi" }, { type: "custom:scheduler-card", grid_options: { columns: 12 } }] }],
+          sections: [{ type: "grid", cards: [indietro(), { type: "custom:mdm-programmi" }] }],
         },
       ];
 
@@ -612,7 +612,7 @@
 
   // App con la versione vecchia in memoria (succede sui telefoni): se sul NUC c'è una versione
   // più nuova di questa pagina, svuoto la memoria dell'app e ricarico. Tenere uguale a versione.txt
-  const VERSIONE_PAGINA = 13;
+  const VERSIONE_PAGINA = 14;
   async function controllaVersione() {
     try {
       const r = await fetch(`/local/mdm/versione.txt?t=${Date.now()}`, { cache: "no-store" });
