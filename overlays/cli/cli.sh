@@ -4,8 +4,26 @@
 cat /etc/mdm/banner.txt 2>/dev/null || true
 echo
 
-# Informazioni di sistema (indirizzi, versioni) senza il disegno originale
-ha banner 2>/dev/null | sed '1,/command line interface\./d' || true
+# Indirizzo del NUC: lo scrivo io (non dipende dal testo del banner originale,
+# che cambia da una versione all'altra)
+mostra_indirizzi() {
+  local ips
+  ips="$(ha network info --raw-json 2>/dev/null | grep -oE '"[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]+"' | tr -d '"' | cut -d/ -f1 | grep -vE '^(127\.|172\.30\.|172\.17\.)' | sort -u)"
+  if [ -n "$ips" ]; then
+    for ip in $ips; do echo "  Indirizzo MDM:   http://${ip}:8123"; done
+  else
+    echo "  Indirizzo MDM:   rete non ancora pronta (riprova tra poco con: network info)"
+  fi
+  local nome
+  nome="$(ha host info --raw-json 2>/dev/null | grep -oE '"hostname": *"[^"]+"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
+  echo "  Nome in rete:    http://${nome:-mdm-smart}.local:8123"
+  echo
+}
+for i in 1 2 3 4 5 6; do
+  ha network info --raw-json >/dev/null 2>&1 && break
+  sleep 5
+done
+mostra_indirizzi
 
 # Primo avvio: il tecnico sceglie la sua password qui, con la tastiera del NUC
 tecnico_da_registrare() {
