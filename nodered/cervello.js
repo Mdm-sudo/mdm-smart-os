@@ -9,7 +9,7 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
-const VERSIONE = "1.16";
+const VERSIONE = "1.17";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
@@ -436,18 +436,28 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
     const ruolo = z.clima_ruolo || (d.valvole.length ? "spinta" : "principale");
     let vuoleCaldo;
     if (!d.acceso || estate || d.finestraAperta || d.stanza === null) vuoleCaldo = false;
-    else if (ruolo === "principale") vuoleCaldo = d.stanza < d.obiettivo - cfg.isteresi || (stato === "heat" && d.stanza < d.obiettivo + 0.3);
+    else if (ruolo === "principale") {
+      vuoleCaldo = d.stanza < d.obiettivo - cfg.isteresi || (stato === "heat" && d.stanza < d.obiettivo + 0.3);
+      // cicli lunghi e pochi: acceso almeno 15 minuti, spento almeno 15 minuti (salvo freddo vero)
+      const minimo = (cfg.clima_minimo_minuti ?? 15) * min;
+      if (!vuoleCaldo && stato === "heat" && m.climaDa && ora - m.climaDa < minimo && d.stanza < d.obiettivo + 0.8) vuoleCaldo = true;
+      if (vuoleCaldo && stato !== "heat" && m.climaSpentoIl && ora - m.climaSpentoIl < minimo && d.stanza > d.obiettivo - 1.5) vuoleCaldo = false;
+    }
     else {
       // spinta: solo se fa molto freddo o la mattina per fare prima, mai per mezzo grado
       const moltoFreddo = d.stanza < d.obiettivo - cfg.spinta_clima_sotto;
       const mattina = d.motivo === "preparo la sveglia" && d.stanza < d.obiettivo - 1;
       vuoleCaldo = moltoFreddo || mattina || (stato === "heat" && m.climaDa && ora - m.climaDa < 20 * min) || (stato === "heat" && d.stanza < d.obiettivo - 0.5);
     }
-    if (vuoleCaldo && stato !== "heat") { fuori.push({ action: "climate.set_temperature", target: { entity_id: id }, data: { hvac_mode: "heat", temperature: Math.round((d.obiettivo + 0.5) * 2) / 2 } }); m.climaDa = ora; }
-    else if (vuoleCaldo && t(S[id].attributes.temperature) !== Math.round((d.obiettivo + 0.5) * 2) / 2 && ruolo === "principale") fuori.push({ action: "climate.set_temperature", target: { entity_id: id }, data: { temperature: Math.round((d.obiettivo + 0.5) * 2) / 2 } });
+    // Clima PRINCIPALE guidato dalla sonda della stanza: gli chiedo qualche grado in più
+    // (il suo sensore in alto sente l'aria calda e si fermerebbe troppo presto, a singhiozzo),
+    // e lo spengo io quando la sonda della stanza arriva all'obiettivo.
+    const setClima = Math.round(Math.min(d.obiettivo + (ruolo === "principale" ? (cfg.clima_sopra_gradi ?? 2) : 0.5), cfg.clima_massimo ?? 25) * 2) / 2;
+    if (vuoleCaldo && stato !== "heat") { fuori.push({ action: "climate.set_temperature", target: { entity_id: id }, data: { hvac_mode: "heat", temperature: setClima } }); m.climaDa = ora; }
+    else if (vuoleCaldo && t(S[id].attributes.temperature) !== setClima && ruolo === "principale") fuori.push({ action: "climate.set_temperature", target: { entity_id: id }, data: { temperature: setClima } });
     else if (!vuoleCaldo && stato !== "off" && !estate && (d.automatico || !d.acceso || stato === "heat" && m.climaDa)) {
       // in automatico (o zona spenta) il clima lo comanda il sistema: se non serve lo spengo
-      fuori.push({ action: "climate.set_hvac_mode", target: { entity_id: id }, data: { hvac_mode: "off" } }); m.climaDa = 0;
+      fuori.push({ action: "climate.set_hvac_mode", target: { entity_id: id }, data: { hvac_mode: "off" } }); m.climaDa = 0; m.climaSpentoIl = ora;
     }
   }
 
