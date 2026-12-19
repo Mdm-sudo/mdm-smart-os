@@ -94,7 +94,7 @@ class Supervisor:
         return await self._chiama("post", path, data, timeout)
 
 
-MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=14", "/local/mdm/mdm-programmi.js?v=1"]
+MODULI = ["/local/mdm/kiosk-mode.js?v=1", "/local/mdm/scheduler-card.js?v=1", "/local/mdm/mdm-preparazione.js?v=1", "/local/mdm/mdm-casa.js?v=15", "/local/mdm/mdm-programmi.js?v=1"]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:

@@ -275,7 +275,9 @@
       }
 
       // Comandi rapidi
-      let comandi = config.comandi;
+      // nella pagina del cliente niente riquadri "entità non trovata": salto quelli che non esistono
+      let comandi = Array.isArray(config.comandi) ? config.comandi.filter((id) => hass.states[id]) : config.comandi;
+      if (Array.isArray(comandi) && !comandi.length) comandi = undefined;
       const scelti = ids.filter((id) => haEtichetta(hass, id, et.rapidi));
       if (!comandi && scelti.length) comandi = scelti;
       if (!comandi) {
@@ -612,7 +614,7 @@
 
   // App con la versione vecchia in memoria (succede sui telefoni): se sul NUC c'è una versione
   // più nuova di questa pagina, svuoto la memoria dell'app e ricarico. Tenere uguale a versione.txt
-  const VERSIONE_PAGINA = 14;
+  const VERSIONE_PAGINA = 15;
   async function controllaVersione() {
     try {
       const r = await fetch(`/local/mdm/versione.txt?t=${Date.now()}`, { cache: "no-store" });
