@@ -31,7 +31,7 @@ REPOSITORY = [
     "https://github.com/hassio-addons/repository",
     "https://github.com/zigbee2mqtt/hassio-zigbee2mqtt",
     "https://github.com/brenner-tobias/ha-addons",
-    "https://github.com/t0bst4r/home-assistant-addons",
+    "https://github.com/RiDDiX/home-assistant-addons",  # Matter Hub mantenuto (quello di t0bst4r è abbandonato)
 ]
 
 # (fine dello slug, nome mostrato, avviare subito)
