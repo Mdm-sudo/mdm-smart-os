@@ -344,13 +344,11 @@
       const vediRiscPulsante = hass.user?.is_admin || config.riscaldamento_cliente !== false;
       const vediEnergiaPulsante = !energiaSpenta;
       if (vedeRisc) {
-        // in alto, subito sotto il benvenuto: una riga per zona (temperatura dal vivo) + pagina completa
+        // in alto, subito sotto il benvenuto: un solo pulsante per la pagina del riscaldamento
         sezioni.splice(1, 0, {
           type: "grid",
           cards: [
-            { type: "custom:mdm-titolo", titolo: "Riscaldamento", sottotitolo: "Tocca una zona per temperature e orari" },
-            ...risc.map((z) => ({ type: "custom:mdm-pulsante", icona: "mdi:radiator", titolo: z.nome, zona: z.stato, sottotitolo: " ", naviga: "/lovelace/riscaldamento", colore: "#f97316" })),
-            { type: "custom:mdm-pulsante", icona: "mdi:thermostat", titolo: "Temperature e orari", sottotitolo: "Comfort, notte, fuori casa, sveglia", naviga: "/lovelace/riscaldamento", colore: "#f97316", grid_options: { columns: 12 } },
+            { type: "custom:mdm-pulsante", icona: "mdi:radiator", titolo: "Gestione riscaldamento", sottotitolo: "Temperature, orari e zone", naviga: "/lovelace/riscaldamento", colore: "#f97316", grid_options: { columns: 12 } },
           ],
         });
       }
@@ -619,7 +617,7 @@
 
   // App con la versione vecchia in memoria (succede sui telefoni): se sul NUC c'è una versione
   // più nuova di questa pagina, svuoto la memoria dell'app e ricarico. Tenere uguale a versione.txt
-  const VERSIONE_PAGINA = 16;
+  const VERSIONE_PAGINA = 17;
   async function controllaVersione() {
     try {
       const r = await fetch(`/local/mdm/versione.txt?t=${Date.now()}`, { cache: "no-store" });
