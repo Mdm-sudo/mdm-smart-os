@@ -52,6 +52,10 @@ flow.set("config", {
   termo_differenza: 15,         // min = max - questa differenza
   isteresi: 0.3,                // °C sotto l'obiettivo prima di accendere
   spinta_clima_sotto: 1.5,      // il clima "spinta" parte solo se manca più di così
+  clima_minimo_minuti: 30,      // clima principale: acceso almeno 30 min...
+  clima_spento_minimo_minuti: 30, // ...e spento almeno 30 min (salvo freddo vero)
+  clima_spegni_sopra: 1,        // lo spengo solo se la stanza resta 1° sopra l'obiettivo...
+  clima_sopra_per_minuti: 30,   // ...per almeno 30 min; altrimenti resta acceso e va piano
   finestra_minuti: 2,           // finestra aperta da più di 2 min = zona ferma
   porta_minuti: 10,             // porta aperta da più di 10 min = zona ferma
   antigelo: 7,                  // zona spenta: avviso se scende sotto
