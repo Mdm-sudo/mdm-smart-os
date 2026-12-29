@@ -20,7 +20,7 @@ RISCALDAMENTO = re.compile(
     r"^(input_datetime\.riscaldamento_.+"
     r"|input_boolean\.riscaldamento_.+"
     r"|input_boolean\..+_termo_automatico"
-    r"|input_number\..+_(comfort|notte|fuori_casa|doccia|termo_max|termo_min))$"
+    r"|input_number\..+_(comfort|notte|fuori_casa|doccia|termo_max|termo_min|minima|accendi_sotto|spegni_sopra))$"
 )
 
 

@@ -13,6 +13,10 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   n("notte", z.notte, "mdi:weather-night");
   n("fuori casa", z.fuori_casa, "mdi:home-export-outline");
   if (z.doccia) n("doccia", z.doccia_temperatura || z.comfort + 2, "mdi:shower");
+  n("minima", z.minima ?? Math.min(z.notte, z.fuori_casa), "mdi:thermometer-low");
+  const g = (nome, v, min0, icon) => crea("input_number", { name: `${zona} ${nome}`, min: min0, max: 3, step: 0.1, mode: "box", unit_of_measurement: "°C", icon, initial: v });
+  g("accendi sotto", z.accendi_sotto ?? cfg.isteresi, 0.1, "mdi:arrow-down-bold");
+  g("spegni sopra", z.spegni_sopra ?? ((z.valvole || []).length ? 0 : (cfg.clima_spegni_sopra ?? 1)), 0, "mdi:arrow-up-bold");
   if ((z.valvole || []).length) {
     crea("input_boolean", { name: `${zona} termo automatico`, icon: "mdi:auto-fix", initial: true });
     crea("input_number", { name: `${zona} termo max`, min: 30, max: 75, step: 1, mode: "box", unit_of_measurement: "°C", icon: "mdi:thermometer-chevron-up", initial: 55 });

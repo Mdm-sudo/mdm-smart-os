@@ -113,6 +113,7 @@
         comfort: e(`input_number.${z}_comfort`), notte: e(`input_number.${z}_notte`),
         fuori_casa: e(`input_number.${z}_fuori_casa`), doccia: e(`input_number.${z}_doccia`),
         stato: e(`sensor.riscaldamento_${z}`),
+        minima: e(`input_number.${z}_minima`), accendi_sotto: e(`input_number.${z}_accendi_sotto`), spegni_sopra: e(`input_number.${z}_spegni_sopra`),
         termo_auto: e(`input_boolean.${z}_termo_automatico`), termo_max: e(`input_number.${z}_termo_max`), termo_min: e(`input_number.${z}_termo_min`),
       });
     }
@@ -163,6 +164,10 @@
       if (z.auto) carte.push({ type: "tile", entity: z.auto, name: "Automatico", icon: "mdi:brain", grid_options: { columns: 6 } });
       for (const [chiave, etichetta, icona] of [["comfort", "Comfort", "mdi:home-thermometer"], ["notte", "Notte", "mdi:weather-night"], ["fuori_casa", "Fuori casa", "mdi:home-export-outline"], ["doccia", "Doccia", "mdi:shower"]]) {
         if (z[chiave]) carte.push({ type: "tile", entity: z[chiave], name: etichetta, icon: icona, features: [{ type: "numeric-input", style: "buttons" }], features_position: "bottom", grid_options: { columns: 6, rows: 2 } });
+      }
+      // quando accendere e spegnere, temperatura minima
+      for (const [chiave, etichetta, icona] of [["minima", "Minima stanza (mai sotto)", "mdi:thermometer-low"], ["accendi_sotto", "Accendi quando mancano", "mdi:arrow-down-bold"], ["spegni_sopra", "Spegni quando supera di", "mdi:arrow-up-bold"]]) {
+        if (z[chiave]) carte.push({ type: "tile", entity: z[chiave], name: etichetta, icon: icona, features: [{ type: "numeric-input", style: "buttons" }], features_position: "bottom", grid_options: { columns: 4, rows: 2 } });
       }
       // limiti dei termosifoni
       const autoTermo = z.termo_auto && hass.states[z.termo_auto]?.state === "on";
@@ -614,7 +619,7 @@
 
   // App con la versione vecchia in memoria (succede sui telefoni): se sul NUC c'è una versione
   // più nuova di questa pagina, svuoto la memoria dell'app e ricarico. Tenere uguale a versione.txt
-  const VERSIONE_PAGINA = 15;
+  const VERSIONE_PAGINA = 16;
   async function controllaVersione() {
     try {
       const r = await fetch(`/local/mdm/versione.txt?t=${Date.now()}`, { cache: "no-store" });

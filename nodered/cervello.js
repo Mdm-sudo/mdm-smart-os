@@ -9,7 +9,7 @@ const ha = global.get("homeassistant");
 const S = ha && ha.homeAssistant && ha.homeAssistant.states;
 if (!cfg || !S || !Object.keys(S).length) { node.status({ fill: "yellow", shape: "ring", text: "attendo il sistema..." }); return null; }
 
-const VERSIONE = "1.18";
+const VERSIONE = "1.19";
 const ora = Date.now();
 const min = 60 * 1000;
 const fuori = [];          // comandi da mandare
@@ -163,6 +163,10 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   const comfort = val("input_number", `${zona} comfort`, z.comfort);
   const tNotte = val("input_number", `${zona} notte`, z.notte);
   const tFuori = val("input_number", `${zona} fuori casa`, z.fuori_casa);
+  // regolabili dall'app: temperatura minima della stanza e quando accendere/spegnere
+  const minima = val("input_number", `${zona} minima`, z.minima ?? null);
+  const accendiSotto = Math.max(0.1, val("input_number", `${zona} accendi sotto`, z.accendi_sotto ?? cfg.isteresi));
+  const spegniSopra = Math.max(0, val("input_number", `${zona} spegni sopra`, z.spegni_sopra ?? ((z.valvole || []).length ? 0 : (cfg.clima_spegni_sopra ?? 1))));
 
   let stanza = media([].concat(...z.stanze.map((s) => sonde("Sonda", s))));
   let sondaClima = false;
@@ -208,6 +212,8 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
     const tDoccia = val("input_number", `${zona} doccia`, z.doccia_temperatura || comfort + 2);
     if (dentro((d - 60 + 1440) % 1440, (d + 30) % 1440)) { obiettivo = tDoccia; motivo = "doccia"; }
   }
+  // temperatura minima della stanza: l'obiettivo non scende mai sotto (notte, fuori casa...)
+  if (minima !== null && obiettivo < minima) { obiettivo = minima; motivo += " (minima)"; }
   // più freddo fuori = parte un po' prima (compensa le dispersioni)
   if (esterna !== null && automatico && esterna < 5 && motivo !== "fuori casa") obiettivo += Math.min(0.5, (5 - esterna) * 0.05);
 
@@ -241,7 +247,7 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
     // inerzia dei termosifoni in ghisa: chiudo prima se il calore già nei termo basta
     const previsto = termoOk !== null && termoOk > stanza ? stanza + m.k * (termoOk - stanza) : stanza;
     const termoCaldi = haValvole && termoOk !== null && termoOk > termoMin;
-    if (!chiede && stanza < obiettivo - cfg.isteresi) {
+    if (!chiede && stanza < obiettivo - accendiSotto) {
       if (termoCaldi) perche = `aspetto che i termo scendano sotto ${termoMin}° (ora ${termoOk.toFixed(0)}°)`;
       else { chiede = true; perche = "sotto obiettivo"; }
     }
@@ -258,7 +264,7 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
       chiede = false; perche = `termo arrivati a ${termoMax}°: il calore basta`;
       m.ciclo = { q: ora, obiettivo, picco: stanza };
     }
-    else if (chiede && (stanza >= obiettivo || previsto >= obiettivo + 0.1)) {
+    else if (chiede && (stanza >= obiettivo + spegniSopra || previsto >= obiettivo + spegniSopra + 0.1)) {
       chiede = false; perche = previsto > stanza ? "il calore nei termo basta" : "obiettivo raggiunto";
       m.ciclo = { q: ora, obiettivo, picco: stanza };
     }
@@ -289,7 +295,7 @@ for (const [zona, z] of Object.entries(cfg.zone)) {
   }
   if (finestraAperta && !m.avvisoFinestra) { m.avvisoFinestra = ora; } if (!finestraAperta) m.avvisoFinestra = 0;
 
-  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta, automatico, sondaClima, sensoriAperture: sensori, termoMax, termoMin, termoAuto, haValvole, idSonde: [].concat(...z.stanze.map((x) => sondeId("Sonda", x))), idTermo: [].concat(...z.stanze.map((x) => sondeId("Termo", x))) };
+  nuoveDecisioni[zona] = { chiede, perche, obiettivo, motivo, stanza, termo: termoOk, valvole, clima, valvolaAperta, m, z, acceso, finestraAperta, automatico, sondaClima, sensoriAperture: sensori, termoMax, termoMin, termoAuto, haValvole, accendiSotto, spegniSopra, minima, idSonde: [].concat(...z.stanze.map((x) => sondeId("Sonda", x))), idTermo: [].concat(...z.stanze.map((x) => sondeId("Termo", x))) };
   if (chiede && valvole.length) qualcunaChiede = true;
 }
 
@@ -443,12 +449,12 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
       if (stato === "heat" && !m.climaDa) m.climaDa = ora; // acceso a mano o dopo un riavvio
       const minAcceso = (cfg.clima_minimo_minuti ?? 30) * min;
       const minSpento = (cfg.clima_spento_minimo_minuti ?? 30) * min;
-      const sopra = d.stanza > d.obiettivo + (cfg.clima_spegni_sopra ?? 1) + (d.sondaClima ? 1 : 0); // senza Sonda il clima legge più caldo
+      const sopra = d.stanza > d.obiettivo + d.spegniSopra + (d.sondaClima ? 1 : 0); // senza Sonda il clima legge più caldo
       m.climaSopraDa = stato === "heat" && sopra ? (m.climaSopraDa || ora) : 0;
       if (stato === "heat") {
         vuoleCaldo = !(m.climaSopraDa && ora - m.climaSopraDa > (cfg.clima_sopra_per_minuti ?? 30) * min && ora - m.climaDa > minAcceso);
       } else {
-        vuoleCaldo = d.stanza < d.obiettivo - cfg.isteresi;
+        vuoleCaldo = d.stanza < d.obiettivo - d.accendiSotto;
         if (vuoleCaldo && m.climaSpentoIl && ora - m.climaSpentoIl < minSpento && d.stanza > d.obiettivo - 1.5) vuoleCaldo = false;
       }
     }
@@ -498,7 +504,7 @@ for (const [zona, d] of Object.entries(nuoveDecisioni)) {
       caldaia: caldaia || null, aperture: d.sensoriAperture || [],
       aiuto_aria: [].concat(...(z.aiuto_aria || []).map((v) => trova(v, ["switch", "fan", "humidifier", "input_boolean"]))), icon: apri ? "mdi:radiator" : "mdi:radiator-off",
       obiettivo: Math.round(d.obiettivo * 10) / 10, modalita: d.motivo, temperatura: d.stanza !== null ? Math.round(d.stanza * 10) / 10 : null,
-      termo: d.termo, termo_max: d.haValvole ? d.termoMax : null, termo_min: d.haValvole ? d.termoMin : null, limiti_termo: d.haValvole ? (d.termoAuto ? `automatici (correzione ${m.offsetTermo >= 0 ? "+" : ""}${m.offsetTermo}°)` : "impostati a mano") : null, sonde: d.idSonde, sonde_termo: d.idTermo, scalda: apri, origine_temperatura: d.sondaClima ? "dal clima (manca la Sonda)" : "Sonda", inerzia_imparata: m.k, gradi_ora_imparati: m.velocita,
+      termo: d.termo, termo_max: d.haValvole ? d.termoMax : null, termo_min: d.haValvole ? d.termoMin : null, limiti_termo: d.haValvole ? (d.termoAuto ? `automatici (correzione ${m.offsetTermo >= 0 ? "+" : ""}${m.offsetTermo}°)` : "impostati a mano") : null, sonde: d.idSonde, sonde_termo: d.idTermo, scalda: apri, accendi_sotto: d.accendiSotto, spegni_sopra: d.spegniSopra, minima: d.minima, origine_temperatura: d.sondaClima ? "dal clima (manca la Sonda)" : "Sonda", inerzia_imparata: m.k, gradi_ora_imparati: m.velocita,
       valvole: d.valvole, clima: d.clima, in_casa: inCasa, in_arrivo: inArrivo, notte, esterna,
     },
   });
